@@ -27,6 +27,7 @@ const { useUIStore } = await import('@/stores/useUIStore');
 const { formatShortcutForDisplay } = await import('@/lib/shortcuts');
 const { parseNodeMarks, useNodesStore } = await import('@/lib/locations/nodes-store');
 const { closeMachineWorkDialog, useMachineWorkDialogs } = await import('@/components/machine-work/machineWorkDialogState');
+const { replaceGlobalSessionStatusById } = await import('@/sync/global-session-status');
 const { HeaderSessionActionsMenuItems } = await import('./HeaderSessionActionsMenuItems');
 const initialSessions = useGlobalSessionsStore.getState();
 const initialUI = useSessionUIStore.getState();
@@ -245,4 +246,19 @@ test('offers restore for an archived subsession whose parent is active', async (
   useGlobalSessionsStore.getState().upsertSession({ ...session('target', 2), parentID: 'parent' });
   await renderMenu();
   expect(retentionButton()?.textContent).toBe('Restore');
+});
+
+test('offers New lead, disabled while the session runs and hidden for a subagent', async () => {
+  const item = () => document.querySelector<HTMLButtonElement>('[data-session-new-lead="target"]');
+  useGlobalSessionsStore.getState().upsertSession(session('target'));
+  try {
+    await renderMenu();
+    expect(item()?.disabled).toBe(false);
+    await act(async () => replaceGlobalSessionStatusById(new Map([['target', { status: { type: 'busy' }, directory: '/workspace' }]])));
+    expect(item()?.disabled).toBe(true);
+    await act(async () => useGlobalSessionsStore.getState().upsertSession({ ...session('target'), parentID: 'parent' }));
+    expect(item()).toBeNull();
+  } finally {
+    replaceGlobalSessionStatusById(new Map());
+  }
 });

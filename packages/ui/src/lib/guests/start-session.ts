@@ -168,7 +168,7 @@ const sendGuestFirstMessage = async (
   }
 };
 
-const captureGuestPromptSelection = (sessionId: string, directory: string) => {
+export const captureGuestPromptSelection = (sessionId: string, directory: string) => {
   const selection = useSelectionStore.getState();
   const context = useContextStore.getState();
   const sessions = useSessionUIStore.getState();

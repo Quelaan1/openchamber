@@ -56,6 +56,20 @@ describe('useSessionTabsStore', () => {
     expect(state().pinOnOpenIds).toEqual([]);
   });
 
+  test('a tab placed before another takes its place and preview state in every set that holds it', () => {
+    useSessionTabsStore.setState({
+      tabIds: ['a', 'old', 'b'], previewTabId: 'old',
+      sets: { 'rt|/two': { tabIds: ['old', 'c'], previewTabId: 'c' }, 'rt|/three': { tabIds: ['d'], previewTabId: null } },
+    });
+    state().placeTabBefore('new', 'old');
+    expect(state().tabIds).toEqual(['a', 'new', 'old', 'b']);
+    expect(state().previewTabId).toBe('new');
+    expect(state().sets).toEqual({
+      'rt|/two': { tabIds: ['new', 'old', 'c'], previewTabId: 'c' },
+      'rt|/three': { tabIds: ['d'], previewTabId: null },
+    });
+  });
+
   test('dragging the preview tab pins it', () => {
     useSessionTabsStore.setState({ tabIds: ['a', 'b'], previewTabId: 'b' });
     state().reorderTabs('b', 'a');

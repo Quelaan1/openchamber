@@ -13,6 +13,7 @@ interface SessionTabsStore {
 
   ensureTab: (sessionId: string, slotIds?: readonly string[]) => void;
   pinTab: (sessionId: string) => void;
+  placeTabBefore: (sessionId: string, besideId: string) => void;
   closeTab: (sessionId: string) => void;
   closeOtherTabs: (sessionId: string) => void;
   reorderTabs: (activeId: string, overId: string) => void;
@@ -98,6 +99,19 @@ export const useSessionTabsStore = create<SessionTabsStore>()(
           }
           if (pinOnOpenIds.includes(sessionId)) return;
           set({ pinOnOpenIds: [...pinOnOpenIds, sessionId] });
+        },
+
+        placeTabBefore: (sessionId, besideId) => {
+          if (!sessionId || sessionId === besideId) return;
+          const { tabIds, previewTabId, sets } = get();
+          const place = (tabSet: SessionTabSet): SessionTabSet => (tabSet.tabIds.includes(besideId) ? {
+            tabIds: tabSet.tabIds.filter((id) => id !== sessionId).flatMap((id) => (id === besideId ? [sessionId, id] : [id])),
+            previewTabId: tabSet.previewTabId === besideId ? sessionId : tabSet.previewTabId,
+          } : tabSet);
+          set({
+            ...place({ tabIds, previewTabId }),
+            sets: Object.fromEntries(Object.entries(sets).map(([scope, tabSet]) => [scope, place(tabSet)])),
+          });
         },
 
         closeTab: (sessionId) => {

@@ -122,6 +122,11 @@ new-session draft decline it.
   "⋯" button and controls visible at rest were removed and stay out. A new tab affordance follows the sidebar row patterns
   (`components/session/sidebar/DOCUMENTATION.md`): revealed on hover, menu on
   right-click.
+- "New lead" in the session menu gives a tab's place to an empty lead and
+  archives the old session (see the sidebar's *Leads*). `placeTabBefore`
+  stores the new id right before the old one, in every tab set that holds it,
+  and the old id stays: an archived session's tab does not render, so the place
+  is exact, and Undo brings the old tab back beside the new one.
 - A "+" right after the last tab, outside the scroller so it stays in view,
   opens a new draft in the folder the tabs belong to. While tabs are shown the
   titlebar's New session button is hidden (`TitlebarLeftControls.tsx`), since
