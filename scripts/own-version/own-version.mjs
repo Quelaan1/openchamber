@@ -161,7 +161,22 @@ const prepare = () => {
   return { ...state, version, notes };
 };
 
+// Another Bun version bundles differently, which the SDK's own test rejects.
+const usePinnedBun = () => {
+  const pinned = /^bun@(\d+\.\d+\.\d+)/.exec(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).packageManager)?.[1];
+  if (!pinned) throw new Stop('package.json names no Bun version.');
+  if (read('bun', ['--version']) === pinned) return;
+  const home = path.join(ELECTRON, '.cache', `bun-${pinned}`);
+  const bin = path.join(home, 'node_modules', '.bin');
+  if (!fs.existsSync(path.join(bin, 'bun'))) step(`fetch Bun ${pinned}`, 'npm', ['install', '--no-audit', '--no-fund', '--prefix', home, `bun@${pinned}`]);
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  delete process.env.BUN_INSTALL;
+  delete process.env.npm_execpath;
+  if (read('bun', ['--version']) !== pinned) throw new Stop(`Bun ${pinned} could not be used.`);
+};
+
 const checkCode = () => {
+  usePinnedBun();
   step('install packages', 'bun', ['install', '--frozen-lockfile']);
   step('type check', 'bun', ['run', 'type-check']);
   step('lint', 'bun', ['run', 'lint']);
