@@ -165,8 +165,14 @@ export const getLeadDigest = (session: Pick<Session, 'metadata' | 'parentID'> | 
   return visible;
 };
 
+export const openLeadQuestionTitles = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): string[] => {
+  const questions = getLeadDigest(session)?.questions ?? [];
+  if (questions.length === 0 || session?.time.archived !== undefined) return [];
+  return questions.map(({ title, question }) => title.trim() || question.trim());
+};
+
 export const hasOpenLeadQuestion = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): boolean => (
-  (getLeadDigest(session)?.questions.length ?? 0) > 0 && session?.time.archived === undefined
+  openLeadQuestionTitles(session).length > 0
 );
 
 const storedLead = (metadata: Metadata) => {

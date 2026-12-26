@@ -25,6 +25,7 @@ type SessionRowTooltipBodyProps = {
   refLines: readonly SessionRefLine[];
   trackerDirectory: string | null;
   guestMarks: readonly RowGuestMark[];
+  leadQuestions: readonly string[];
   recap: string | null;
 };
 
@@ -42,6 +43,7 @@ export function SessionRowTooltipBody({
   refLines,
   trackerDirectory,
   guestMarks,
+  leadQuestions,
   recap,
 }: SessionRowTooltipBodyProps): React.ReactNode {
   const { t } = useI18n();
@@ -75,6 +77,12 @@ export function SessionRowTooltipBody({
       ) : null}
       {refLines.length > 0 ? <SidebarRefLinks items={refLines} directory={trackerDirectory} /> : null}
       {guestMarks.length > 0 ? <GuestRowMarkLines marks={guestMarks} /> : null}
+      {leadQuestions.map((title, index) => (
+        <div key={index} className="flex min-w-0 items-start gap-1.5">
+          <Icon name="question" className="mt-0.5 h-3 w-3 flex-shrink-0 text-status-warning" />
+          <span dir="auto" className="oc-ui-start-align min-w-0 line-clamp-2 text-foreground">{title}</span>
+        </div>
+      ))}
       {recap ? (
         <p className="min-w-0 line-clamp-4 text-muted-foreground">{recap}</p>
       ) : null}

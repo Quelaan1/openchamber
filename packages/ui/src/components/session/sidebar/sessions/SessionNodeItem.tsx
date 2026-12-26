@@ -10,7 +10,7 @@ import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { isSessionPinned } from '@/lib/sessionPins';
-import { getLeadAvatar, hasOpenLeadQuestion } from '@/lib/sessionLead';
+import { getLeadAvatar, hasOpenLeadQuestion, openLeadQuestionTitles } from '@/lib/sessionLead';
 import { getSessionGoal } from '@/lib/sessionGoalMetadata';
 import { getCurrentSessionAssist } from '@/lib/sessionAssistMetadata';
 import { openGuestSurface } from '@/lib/guests/open-surface';
@@ -463,6 +463,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
                     refLines={refLines}
                     trackerDirectory={trackerDirectory}
                     guestMarks={guestMarks}
+                    leadQuestions={openLeadQuestionTitles(session)}
                     recap={currentRecap}
                   />
                 </TooltipContent>
