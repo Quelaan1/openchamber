@@ -62,4 +62,12 @@ describe('adaptSessionRecord', () => {
     expect(adapted.data.location.directory).toBe(`/nodes/${NODE}/a`);
     expect(adapted.data.title).toBe(payload.data.title);
   });
+
+  it("keeps a machine lead's open questions, so a hub window can show them", () => {
+    const metadata = { openchamber: { lead: { at: 1, digest: { questions: [{ id: 'license', title: 'Which license?', at: 7 }] }, answered: [] } } };
+    const info = { id: 's', location: { directory: '/a' }, metadata };
+    expect(adaptSessionRecord(NODE, info).metadata).toEqual(metadata);
+    expect(adaptEventPayload(NODE, { type: 'session.updated', data: { info } }).data.info.metadata).toEqual(metadata);
+    expect(adaptEventPayload(NODE, { type: 'session.metadata.updated', data: { sessionID: 's', metadata } }).data.metadata).toEqual(metadata);
+  });
 });

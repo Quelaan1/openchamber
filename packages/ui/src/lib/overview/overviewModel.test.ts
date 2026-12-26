@@ -48,6 +48,15 @@ describe('classifyOverviewSession', () => {
       .toMatchObject({ section: 'waiting', reason: 'question' });
   });
 
+  test("a lead's open question waits on the user, below a permission, until it is answered", () => {
+    const lead = (answered: string[]) => session('a', {}, { metadata: { openchamber: { lead: {
+      at: 1, answered, digest: { questions: [{ id: 'license', title: 'Which license?', about: '', question: '', options: [], at: 7 }], updatedAt: 7 },
+    } } } });
+    expect(classifyOverviewSession(facts(lead([]), { activity: 'running' }), on)).toMatchObject({ section: 'waiting', reason: 'question' });
+    expect(classifyOverviewSession(facts(lead([]), { blocking: 'permission' }), on)).toMatchObject({ section: 'waiting', reason: 'permission' });
+    expect(classifyOverviewSession(facts(lead(['license@7']), { activity: 'running' }), on)).toMatchObject({ section: 'running' });
+  });
+
   test('a running session shows with what keeps it running', () => {
     expect(classifyOverviewSession(facts(session('a'), { activity: 'subagent' }), on))
       .toMatchObject({ section: 'running', activity: 'subagent' });

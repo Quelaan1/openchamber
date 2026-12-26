@@ -48,7 +48,7 @@ import { useWithoutPendingRemovals } from '@/sync/session-optimistic-edits';
 import { useSessionDraftsStore } from '@/stores/useSessionDraftsStore';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
-import { getLeadAvatar } from '@/lib/sessionLead';
+import { getLeadAvatar, hasOpenLeadQuestion } from '@/lib/sessionLead';
 import { LeadAvatarIcon } from '@/components/session/LeadAvatarIcon';
 import { useIsSessionAiRenamePending } from '@/sync/use-session-ai-rename';
 import { useMultiRunMemberIds } from '@/lib/multirun/useMultiRuns';
@@ -112,7 +112,7 @@ const SessionTabItem: React.FC<{
   const turnActivity = useSessionTurnActivity(tab.id);
   const isStreaming = turnActivity !== null;
   const isFailed = !isStreaming && tab.session.outcome === 'failed';
-  const pendingRequest = useGlobalBlockingRequestsStore(React.useCallback((state): 'permission' | 'form' | null => {
+  const blockingRequest = useGlobalBlockingRequestsStore(React.useCallback((state): 'permission' | 'form' | null => {
     let result: 'permission' | 'form' | null = null;
     for (const [sessionId, pending] of state.bySession) {
       if (sessionId !== tab.id && !collectSessionAndAncestorIds(sessionId).includes(tab.id)) continue;
@@ -121,6 +121,7 @@ const SessionTabItem: React.FC<{
     }
     return result;
   }, [tab.id]));
+  const pendingRequest = blockingRequest ?? (hasOpenLeadQuestion(tab.session) ? 'form' : null);
   const isUnread = useSessionUnread(tab.id);
   const markedUnread = useSessionMarkedUnread(tab.id);
   const showUnread = isUnread && (!isActive || markedUnread) && !isStreaming;

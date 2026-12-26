@@ -38,6 +38,10 @@ const session = (id: string, parentID?: string, directory = '/project', projectI
   tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: 1, updated: 1 },
 });
 
+const leadAsking = (ids: string[], answered: string[] = []) => ({ openchamber: { lead: {
+  at: 1, answered, digest: { questions: ids.map((id) => ({ id, title: `Title ${id}`, about: '', question: '', options: [], at: 7 })), updatedAt: 7 },
+} } });
+
 const Harness = () => {
   useTraySync();
   return null;
@@ -250,6 +254,21 @@ describe('Dock badge with the macOS menu bar disabled', () => {
       } finally {
         setSystemTime();
       }
+    });
+
+    test("counts a lead chat in a Needs answer pin section while its question is open", async () => {
+      pinnedChat('later');
+      useSessionDisplayStore.setState({ sections: [...savedSections, activitySection('asks', { states: ['needs-answer'] })] });
+      const ask = (answered: string[]) => useGlobalSessionsStore.setState((state) => ({
+        activeSessions: state.activeSessions.map((item) => (item.id === 'chat'
+          ? { ...item, metadata: { openchamber: { pinned: { at: 1, list: 'later' }, ...leadAsking(['license'], answered).openchamber } } } : item)),
+      }));
+      await act(async () => root.render(<Harness />));
+      ask([]);
+      await flush();
+      ask(['license@7']);
+      await flush();
+      expect(counts).toEqual([0, 1, 0]);
     });
 
     test('counts a chat in a Needs answer pin section when its question arrives', async () => {
@@ -753,6 +772,23 @@ describe('Tray sessions follow the configured projects', () => {
     await act(async () => root.render(<Harness />));
     await flush();
     expect(lastSnapshot()?.sessions?.map((entry) => entry.id)).toEqual(['in-project']);
+  });
+
+  test("lists a lead's open questions once after the blocking requests, and drops them when answered", async () => {
+    const lead = (answered: string[] = []): Session => ({ ...session('lead'), title: 'Release lead', metadata: leadAsking(['license', 'relay'], answered) });
+    useGlobalSessionsStore.setState({ activeSessions: [lead(), session('other')] });
+    await act(async () => root.render(<Harness />));
+    applyGlobalBlockingRequestEvents('/project', [
+      { type: 'permission.asked', properties: { id: 'ask', sessionID: 'other', action: 'bash', resources: ['ls'] } },
+    ]);
+    await flush();
+    expect(lastSnapshot()?.approvals).toMatchObject([
+      { id: 'ask' },
+      { kind: 'form', sessionId: 'lead', sessionTitle: 'Release lead', label: 'Title license', directory: '/project' },
+    ]);
+    useGlobalSessionsStore.setState({ activeSessions: [lead(['license@7', 'relay@7']), session('other')] });
+    await flush();
+    expect(lastSnapshot()?.approvals?.map((entry) => entry.id)).toEqual(['ask']);
   });
 
   test('hides a pending approval from an unregistered session destination', async () => {
