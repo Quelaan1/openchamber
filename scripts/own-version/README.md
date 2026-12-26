@@ -18,6 +18,7 @@ Change `packages/*/package.json` versions never: only the build sets our number,
 
 ```sh
 bun scripts/own-version/own-version.mjs check     # prints what is waiting to be built, or nothing
+bun scripts/own-version/own-version.mjs package   # builds and signs without tests, to try the packaging
 bun scripts/own-version/own-version.mjs build     # merges, tests, builds and signs, publishes nothing
 bun scripts/own-version/own-version.mjs release   # the same, then publishes
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Usage: bun scripts/own-version/own-version.mjs <check|build|release>   (see README.md here)
+// Usage: bun scripts/own-version/own-version.mjs <check|package|build|release>   (see README.md here)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -205,6 +205,12 @@ const release = () => {
 
 const commands = {
   check,
+  package: () => {
+    const { version, notes } = prepare();
+    usePinnedBun();
+    step('install packages', 'bun', ['install', '--frozen-lockfile']);
+    console.log(`\n[own-version] built without tests, not published:\n${build({ version, notes }).join('\n')}`);
+  },
   build: () => {
     const { version, notes } = prepare();
     checkCode();
@@ -215,7 +221,7 @@ const commands = {
 
 try {
   const command = commands[process.argv[2]];
-  if (!command) throw new Stop('Usage: bun scripts/own-version/own-version.mjs <check|build|release>');
+  if (!command) throw new Stop('Usage: bun scripts/own-version/own-version.mjs <check|package|build|release>');
   command();
 } catch (error) {
   if (!(error instanceof Stop)) throw error;
