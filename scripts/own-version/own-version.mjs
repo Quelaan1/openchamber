@@ -9,7 +9,7 @@ import { OWN_UPDATER_FEED } from '../../packages/electron/updater-feed.mjs';
 import { verifyUpdateManifest } from '../../packages/electron/scripts/verify-update-manifest.mjs';
 import { renderUpdateNotes } from '../../packages/web/server/lib/changelog/update-notes.ts';
 import { compareVersions } from '../../packages/web/server/lib/version-order.ts';
-import { testApp } from './tests.mjs';
+import { testChanges } from './tests.mjs';
 import { composeNotes, newestOwn, nextOwn, officialPart, pendingWork } from './version.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -176,24 +176,24 @@ const usePinnedBun = () => {
   if (read('bun', ['--version']) !== pinned) throw new Stop(`Bun ${pinned} could not be used.`);
 };
 
-const checkCode = () => {
+const checkCode = (official) => {
   usePinnedBun();
   step('install packages', 'bun', ['install', '--frozen-lockfile']);
   step('type check', 'bun', ['run', 'type-check']);
   step('lint', 'bun', ['run', 'lint']);
-  console.log('\n[own-version] tests');
-  const failed = testApp(ROOT);
-  if (failed.length > 0) throw new Stop(`These tests fail, also when run alone. Nothing was published.\n${failed.join('\n')}`);
+  console.log('\n[own-version] tests of our changes');
+  const failed = testChanges(ROOT, official);
+  if (failed.length > 0) throw new Stop(`These tests keep failing. Nothing was published.\n${failed.join('\n')}`);
 };
 
 const release = () => {
-  const { version, notes, publishedCommit } = prepare();
+  const { version, notes, publishedCommit, tag } = prepare();
   const commit = git('rev-parse', 'HEAD');
   if (commit === publishedCommit) {
     console.log('[own-version] The newest build already holds everything.');
     return;
   }
-  checkCode();
+  checkCode(tag);
   const assets = build({ version, notes });
   if (git('status', '--porcelain')) throw new Stop('Building changed tracked files. Nothing was published.');
   step('push our branch', 'git', ['push', 'fork', `HEAD:refs/heads/${BRANCH}`]);
@@ -212,8 +212,8 @@ const commands = {
     console.log(`\n[own-version] built without tests, not published:\n${build({ version, notes }).join('\n')}`);
   },
   build: () => {
-    const { version, notes } = prepare();
-    checkCode();
+    const { version, notes, tag } = prepare();
+    checkCode(tag);
     console.log(`\n[own-version] built, not published:\n${build({ version, notes }).join('\n')}`);
   },
   release,

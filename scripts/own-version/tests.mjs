@@ -1,11 +1,14 @@
-// The tests of everything the desktop app ships. A file that fails on a busy Mac gets two more
-// runs on its own; it blocks the build only when it fails there too. The tests of the repository's own
-// tooling (scripts/) and of the VS Code extension are left out: the app holds neither.
+// The tests of what we changed. The official release passed OpenChamber's full test run before it
+// came out, so a build of ours runs only the test files that belong to files we changed since then.
+// A file that fails gets two more runs, because a busy Mac makes some time out.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const FAILED_FILE = /^(?:FAIL|TIMEOUT) \((bun|node)\) (.+)$/gm;
+const TRIES = 3;
+const PACKAGES = ['sdk', 'ui', 'electron', 'web'];
+const TEST_FILE = /\.test\.(?:[cm]?js|tsx?)$/;
+const ENDINGS = ['js', 'mjs', 'cjs', 'ts', 'tsx'];
 
 /** Tests that fail on this Mac with the untouched official release too. */
 export const KNOWN_FAILURES = [
@@ -16,77 +19,58 @@ export const KNOWN_FAILURES = [
   'starts no fsmonitor daemon for a user with core.fsmonitor=true, and leaves none of its files',
 ];
 
-const ALONE_TRIES = 2;
-const passesAlone = (attempt) => Array.from({ length: ALONE_TRIES }).some(() => attempt().status === 0);
-
-export const failedFiles = (output) => [...output.matchAll(FAILED_FILE)].map(([, runner, file]) => ({ runner, file }));
-
-export const failedSuites = (report, root) => report.testResults
-  .filter((suite) => suite.status === 'failed')
-  .map((suite) => path.relative(root, suite.name));
-
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const exceptKnown = (known) => (known.length > 0 ? ['-t', `^(?!.*(?:${known.map(escape).join('|')}))`] : []);
 
-// The release may run with a commit address in the environment; the app's git tests expect none.
+/** The test files among the changed files, and those next to a changed source file. */
+export const testsOf = (changed, exists) => [...new Set(changed.flatMap((file) => {
+  if (!PACKAGES.some((name) => file.startsWith(`packages/${name}/`))) return [];
+  if (TEST_FILE.test(file)) return [file];
+  const { dir, name } = path.posix.parse(file);
+  return ENDINGS.map((ending) => `${dir}/${name}.test.${ending}`);
+}))].filter(exists).sort();
+
+export const commandFor = (file, source) => {
+  const [, name] = file.split('/');
+  const cwd = `packages/${name}`;
+  const local = file.slice(cwd.length + 1);
+  if (name === 'web' && local.startsWith('server/')) return { cwd, command: 'bun', args: ['x', 'vitest', 'run', ...exceptKnown(KNOWN_FAILURES), local] };
+  if (/from ['"]node:test['"]/.test(source)) return { cwd, command: 'node', args: ['--test', local] };
+  if (name === 'web') return { cwd, command: 'bun', args: ['x', 'vitest', 'run', local] };
+  return { cwd, command: 'bun', args: ['test', '--conditions=openchamber-source', local] };
+};
+
 // Read at each run: the release puts the pinned Bun on PATH only after this file has loaded.
+// It may also carry a commit address, and the app's git tests expect none.
 export const testEnv = () => {
   const { GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL, ...env } = process.env;
   return env;
 };
 
-const run = (cwd, command, args, stdio = 'inherit') => {
-  const result = spawnSync(command, args, { cwd, stdio, env: testEnv(), encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+const run = (cwd, command, args) => {
+  const result = spawnSync(command, args, { cwd, env: testEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024 * 1024 });
   if (result.error) throw result.error;
   return result;
 };
 
-const testPackage = (root, name) => {
-  const cwd = path.join(root, 'packages', name);
-  const result = run(cwd, 'bun', ['run', 'test'], ['ignore', 'pipe', 'pipe']);
-  if (result.status === 0) return [];
-  const failed = failedFiles(result.stderr);
-  if (failed.length === 0) {
-    console.error(result.stderr.slice(-4000));
-    return [`${name}: the test run itself failed`];
-  }
-  return failed.filter(({ runner, file }) => {
-    console.log(`[own-version] once more, alone: packages/${name}/${file}`);
-    const args = runner === 'bun' ? ['test', '--conditions=openchamber-source', file] : ['--test', file];
-    return !passesAlone(() => run(cwd, runner, args));
-  }).map(({ file }) => `packages/${name}/${file}`);
-};
-
-const testServer = (root) => {
-  const cwd = path.join(root, 'packages', 'web');
-  const reportFile = path.join(root, 'packages', 'electron', '.cache', 'own-server-tests.json');
-  fs.rmSync(reportFile, { force: true });
-  const known = exceptKnown(KNOWN_FAILURES);
-  const vitest = (...args) => run(cwd, 'bun', ['x', 'vitest', 'run', ...known, ...args], ['ignore', 'pipe', 'pipe']);
-  const result = vitest('--reporter=json', `--outputFile=${reportFile}`);
-  const failed = [];
-  if (result.status !== 0) {
-    const suites = fs.existsSync(reportFile) ? failedSuites(JSON.parse(fs.readFileSync(reportFile, 'utf8')), cwd) : [];
-    if (suites.length === 0) {
-      console.error(result.stderr.slice(-4000));
-      failed.push('web: the test run itself failed');
+/** The files that fail every time. */
+export const testChanges = (root, official) => {
+  const diff = run(root, 'git', ['diff', '--name-only', official, 'HEAD']);
+  if (diff.status !== 0) throw new Error(diff.stderr);
+  const own = ['scripts/own-version/version.test.mjs', 'scripts/own-version/tests.test.mjs'];
+  const files = [...own, ...testsOf(diff.stdout.split('\n').filter(Boolean), (file) => fs.existsSync(path.join(root, file)))];
+  console.log(`[own-version] ${files.length} test files belong to our changes`);
+  return files.filter((file) => {
+    const { cwd, command, args } = own.includes(file)
+      ? { cwd: '.', command: 'node', args: ['--test', file] }
+      : commandFor(file, fs.readFileSync(path.join(root, file), 'utf8'));
+    let result;
+    for (let attempt = 0; attempt < TRIES; attempt += 1) {
+      result = run(path.join(root, cwd), command, args);
+      if (result.status === 0) return false;
+      console.log(`[own-version] failed, try ${attempt + 1} of ${TRIES}: ${file}`);
     }
-    for (const file of suites) {
-      console.log(`[own-version] once more, alone: packages/web/${file}`);
-      let again;
-      if (passesAlone(() => { again = vitest(file); return again; })) continue;
-      console.error(`${again.stdout}${again.stderr}`.slice(-6000));
-      failed.push(`packages/web/${file}`);
-    }
-  }
-  const bundled = fs.readdirSync(path.join(cwd, 'opencode-server')).filter((file) => file.endsWith('.test.mjs')).map((file) => path.join('opencode-server', file));
-  if (bundled.length > 0 && run(cwd, 'node', ['--test', ...bundled]).status !== 0) failed.push('packages/web/opencode-server');
-  return failed;
+    console.error(`${result.stdout}${result.stderr}`.slice(-6000));
+    return true;
+  });
 };
-
-/** The files that fail even alone. */
-export const testApp = (root) => [
-  ...(run(root, 'node', ['--test', 'scripts/own-version/version.test.mjs', 'scripts/own-version/tests.test.mjs']).status === 0 ? [] : ['scripts/own-version']),
-  ...['sdk', 'ui', 'electron'].flatMap((name) => testPackage(root, name)),
-  ...testServer(root),
-];

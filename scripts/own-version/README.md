@@ -24,6 +24,8 @@ bun scripts/own-version/own-version.mjs release   # the same, then publishes
 scripts/own-version/release-detached.sh           # release, safe from the end of the shell that started it
 ```
 
+The build runs only the tests that belong to files we changed; the official release already passed the full run.
+
 `release` stops without publishing when anything fails. When an official release changed the same code as we did, it leaves the merge open and names the files: settle them, keep both behaviours, commit, run it again. When OpenChamber has accepted one of our changes, take their version and drop ours.
 
 ## Signing
