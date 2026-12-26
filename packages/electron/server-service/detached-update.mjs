@@ -36,7 +36,7 @@ export const checkDetachedDesktopUpdate = async ({
 }) => {
   const channel = normalizeUpdateChannel(savedChannel, currentVersion);
   const manifest = manifestName(platform, architecture);
-  const readFrom = (source) => readRelease(new URL(manifest, feedUrl(resolveUpdaterFeed({ channel, source }))).href);
+  const readFrom = (source) => readRelease(new URL(manifest, feedUrl(resolveUpdaterFeed({ channel, source, appVersion: currentVersion }))).href);
   let release;
   try {
     release = await readFrom('mirror').catch(() => readFrom('github'));

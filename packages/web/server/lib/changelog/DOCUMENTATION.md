@@ -39,3 +39,7 @@ strings. Normalization keeps the existing `String` conversion, trimming only
 text fields, and treats non-array bullet groups as empty. Object guards handle
 field access without imposing a stricter feed schema. Missing values remain
 distinct from explicit null values until normalization.
+
+## Own builds
+
+Our builds are `<official version>-own.<number>` (`scripts/own-version/README.md`). The published notes know only the official part, so `fetchUpdateNotes` drops the suffix before it selects releases.

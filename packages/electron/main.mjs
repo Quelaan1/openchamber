@@ -147,8 +147,10 @@ import {
   PRODUCTION_UPDATER_FEED,
   STABLE_MIRROR_UPDATER_FEED,
   isCanaryVersion,
+  isOwnVersion,
   isUpdateChannel,
   normalizeUpdateChannel,
+  officialVersionOf,
   pickUpdaterSource,
   resolveUpdaterFeed,
 } from './updater-feed.mjs';
@@ -567,7 +569,7 @@ const remoteHosts = createRemoteHostsPolicy({
   isConfiguredHostUrl: (url) => Boolean(findConfiguredHostForUrl(url)), openExternal: (url) => shell.openExternal(url),
   connectPrompt: (pairing) => connectDeepLinkPrompt(appMenuLocale, pairing),
 });
-const sshManager = remoteHosts.guardSshManager(new ElectronSshManager({ settingsFilePath: settingsFilePath(), appVersion: APP_VERSION, emit: (event, detail) => emitToAllWindows(event, detail), store: desktopMachines.sshStore, onForwardReady: () => askLocalMachines('POST', '/api/openchamber/nodes/link') }));
+const sshManager = remoteHosts.guardSshManager(new ElectronSshManager({ settingsFilePath: settingsFilePath(), appVersion: officialVersionOf(APP_VERSION), emit: (event, detail) => emitToAllWindows(event, detail), store: desktopMachines.sshStore, onForwardReady: () => askLocalMachines('POST', '/api/openchamber/nodes/link') }));
 const openSshForwardForHub = (hostId) => sshManager.readyForwardPort(hostId);
 
 let settingsMutationChain = Promise.resolve();
@@ -2943,7 +2945,7 @@ const applyUpdaterChannel = (channel, source = pickUpdaterSource({ mirrorFailedA
     state.pendingUpdate = null;
     void idleUpdateController.noteRelease(null);
   }
-  const feed = resolveUpdaterFeed({ testBuild: UPDATER_E2E_BUILD, channel, source });
+  const feed = resolveUpdaterFeed({ testBuild: UPDATER_E2E_BUILD, channel, source, appVersion: APP_VERSION });
   const updaterChannel = [PRODUCTION_UPDATER_FEED, CANARY_UPDATER_FEED, STABLE_MIRROR_UPDATER_FEED, CANARY_MIRROR_UPDATER_FEED].includes(feed)
     ? resolveUpdaterChannel({ platform: process.platform, architecture: process.arch })
     : null;
@@ -3018,7 +3020,10 @@ const idleUpdateController = createDesktopIdleUpdate({
   locale: () => appMenuLocale, hasUnsavedChanges: () => unsavedPageGuard.hasAny(),
 });
 
-const parseRelevantChangelogNotes = (fromVersion, toVersion) => fetchUpdateNotes(fromVersion, toVersion, compareVersions);
+// An own build brings its notes in its update manifest: our changes and the official ones it merged.
+const parseRelevantChangelogNotes = (fromVersion, toVersion) => (
+  isOwnVersion(toVersion) ? null : fetchUpdateNotes(fromVersion, toVersion, compareVersions)
+);
 
 const buildInstalledAppsCachePath = () => path.join(path.dirname(settingsFilePath()), INSTALLED_APPS_CACHE_FILE);
 

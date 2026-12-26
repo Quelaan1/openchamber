@@ -26,6 +26,13 @@ describe('renderUpdateNotes', () => {
     }
     expect(renderUpdateNotes([{ ...entry, presentation: '--><script>' }], '1.2.2', '1.2.3', compare)).not.toContain('script');
   });
+  it('reads an own build as the official release it holds', async () => {
+    const options = { fetch: async () => ({ ok: true, json: async () => index }) };
+    const notes = await fetchUpdateNotes('1.2.2-own.4', '1.2.3-own.1', compareVersions, options);
+    expect(notes).toContain('## [1.2.3]');
+    expect(notes).not.toContain('## [1.2.2]');
+    expect(await fetchUpdateNotes('1.2.3-own.1', '1.2.3-own.2', compareVersions, options)).toBeNull();
+  });
   it('renders the releases after the installed version up to the offered one, newest first', () => {
     expect(renderUpdateNotes(index, '1.2.1', '1.2.3', compare)).toBe(`## [1.2.3] - 2026-03-03
 

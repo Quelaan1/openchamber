@@ -82,3 +82,11 @@ test('a manifest without a version is a failed check', async () => {
   spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('<html>Sign in</html>'));
   await assert.rejects(checkDetachedDesktopUpdate({ ...linux, currentVersion: '2.10.0' }), /no version/);
 });
+
+test('an own build is offered only our builds', async () => {
+  const ownFeed = 'https://github.com/Quelaan1/openchamber/releases/latest/download/';
+  serve({ [`${ownFeed}latest-linux.yml`]: '2.12.0-own.2', [`${STABLE_MIRROR}latest-linux.yml`]: '2.13.0' });
+  const update = await checkDetachedDesktopUpdate({ ...linux, currentVersion: '2.12.0-own.1' });
+  assert.equal(update.version, '2.12.0-own.2');
+  assert.equal(update.body, null);
+});

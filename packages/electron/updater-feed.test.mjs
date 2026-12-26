@@ -5,12 +5,15 @@ import {
   CANARY_MIRROR_UPDATER_FEED,
   CANARY_UPDATER_FEED,
   MIRROR_FAILURE_BACKOFF_MS,
+  OWN_UPDATER_FEED,
   PRODUCTION_UPDATER_FEED,
   STABLE_MIRROR_UPDATER_FEED,
   pickUpdaterSource,
   isCanaryVersion,
+  isOwnVersion,
   isUpdateChannel,
   normalizeUpdateChannel,
+  officialVersionOf,
   parseLoopbackUpdaterUrl,
   resolveUpdaterFeed,
 } from './updater-feed.mjs';
@@ -115,4 +118,19 @@ test('both channels read the mirror, and GitHub for an hour after the mirror fai
   assert.equal(STABLE_MIRROR_UPDATER_FEED.url, 'https://downloads.openchamber.dev/desktop/stable/');
   assert.equal(CANARY_MIRROR_UPDATER_FEED.url, 'https://downloads.openchamber.dev/desktop/canary/');
   assert.equal(resolveUpdaterFeed({ environment: overrideEnvironment, testBuild: true, channel: 'stable', source: 'mirror' }).url, overrideEnvironment.OPENCHAMBER_UPDATER_E2E_URL);
+});
+
+test('an own build follows only our feed, on every channel and source, so an official release cannot replace it', () => {
+  for (const channel of ['stable', 'canary']) {
+    for (const source of ['mirror', 'github']) {
+      assert.equal(resolveUpdaterFeed({ channel, source, appVersion: '2.12.0-own.3' }), OWN_UPDATER_FEED);
+      assert.notEqual(resolveUpdaterFeed({ channel, source, appVersion: '2.12.0' }), OWN_UPDATER_FEED);
+    }
+  }
+  assert.equal(resolveUpdaterFeed({ environment: overrideEnvironment, testBuild: true, appVersion: '2.12.0-own.3' }).url, overrideEnvironment.OPENCHAMBER_UPDATER_E2E_URL);
+});
+
+test('an own version names the official release it holds', () => {
+  assert.deepEqual(['2.12.0-own.3', '2.12.0', '2.12.0-canary.1.2', undefined].map(isOwnVersion), [true, false, false, false]);
+  assert.deepEqual(['2.12.0-own.3', '2.12.0', '2.12.0-canary.1.2'].map(officialVersionOf), ['2.12.0', '2.12.0', '2.12.0-canary.1.2']);
 });

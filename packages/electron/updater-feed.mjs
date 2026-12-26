@@ -21,6 +21,20 @@ export const CANARY_MIRROR_UPDATER_FEED = Object.freeze({
   url: 'https://downloads.openchamber.dev/desktop/canary/',
 });
 
+// Our own builds are <official version>-own.<number>. They follow only this feed: an
+// official release reaches them merged into the next own build, never directly.
+export const OWN_UPDATER_FEED = Object.freeze({
+  provider: 'generic',
+  url: 'https://github.com/Quelaan1/openchamber/releases/latest/download/',
+});
+
+const OWN_SUFFIX = /-own\.\d+$/;
+
+export const isOwnVersion = (version) => OWN_SUFFIX.test(String(version ?? ''));
+
+// npm has only the official release an own build is based on.
+export const officialVersionOf = (version) => String(version ?? '').replace(OWN_SUFFIX, '');
+
 export const MIRROR_FAILURE_BACKOFF_MS = 60 * 60 * 1000;
 
 export const pickUpdaterSource = ({ mirrorFailedAt = null, now = Date.now() } = {}) => (
@@ -67,10 +81,12 @@ export const resolveUpdaterFeed = ({
   testBuild = false,
   channel = 'stable',
   source = 'github',
+  appVersion = '',
 } = {}) => {
-  const productionFeed = channel === 'canary'
+  const officialFeed = channel === 'canary'
     ? (source === 'mirror' ? CANARY_MIRROR_UPDATER_FEED : CANARY_UPDATER_FEED)
     : (source === 'mirror' ? STABLE_MIRROR_UPDATER_FEED : PRODUCTION_UPDATER_FEED);
+  const productionFeed = isOwnVersion(appVersion) ? OWN_UPDATER_FEED : officialFeed;
   if (environment.OPENCHAMBER_E2E !== '1'
     || testBuild !== true) {
     return productionFeed;

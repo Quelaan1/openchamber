@@ -43,6 +43,7 @@ const GROUPS: [GroupKey, string][] = [
 
 export const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 export const CANARY_VERSION_PATTERN = /^\d+\.\d+\.\d+-canary\.\d+\.\d+$/;
+const officialVersion = <Version>(version: Version) => String(version ?? '').replace(/-own\.\d+$/, '');
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const text = (value: FeedValue) => (value === null || value === undefined ? null : String(value).trim() || null);
@@ -168,7 +169,8 @@ export async function fetchUpdateNotes<Version>(fromVersion: Version, toVersion:
   const canary = CANARY_VERSION_PATTERN.test(String(toVersion ?? ''));
   const entries = await fetchEntries(canary, options);
   if (!entries) return null;
-  return (canary ? renderCanaryNotes : renderUpdateNotes)(entries, fromVersion, toVersion, compareVersions);
+  const render = canary ? renderCanaryNotes : renderUpdateNotes;
+  return render<string | Version>(entries, officialVersion(fromVersion), officialVersion(toVersion), compareVersions);
 }
 
 export async function fetchReleaseNotes(version: string, since: string | undefined, compareVersions: CompareVersions, options: FetchNotesOptions = {}): Promise<ReleaseNotes[] | null> {
