@@ -348,6 +348,8 @@ export const createExtensionNotificationChannels = ({
     }));
   };
 
+  const hasAccount = async () => (await list()).some(({ account }) => account?.account.status === 'valid');
+
   const deliver = async ({ notification, requireHidden }: ExtensionNotificationDelivery) => {
     if (registered.size === 0) return;
     if (requireHidden && isAnyUiVisible() === true) return;
@@ -405,5 +407,5 @@ export const createExtensionNotificationChannels = ({
     if (removed) await accounts.remove(notificationProviderIdOf(guestId));
   };
 
-  return Object.freeze({ reconcile, deactivated, connect, disconnect, list, deliver });
+  return Object.freeze({ reconcile, deactivated, connect, disconnect, list, hasAccount, deliver });
 };

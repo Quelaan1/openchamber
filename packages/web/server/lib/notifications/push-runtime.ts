@@ -452,7 +452,13 @@ export const createPushRuntime = (deps: PushDependencies) => {
     pushInitialized = value === true;
   };
 
+  const hasPushSubscriptions = async () => {
+    const [store, invalid] = await Promise.all([readPushSubscriptionsFromDisk(), getInvalidSessionKeys()]);
+    return Object.entries(store.subscriptionsBySession).some(([key, record]) => !invalid.has(key) && normalizePushSubscriptions(record).length > 0);
+  };
+
   return {
+    hasPushSubscriptions,
     getOrCreateVapidKeys,
     addOrUpdatePushSubscription,
     removePushSubscription,

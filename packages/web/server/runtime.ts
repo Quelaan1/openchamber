@@ -42,7 +42,7 @@ import {
   normalizeTunnelMode,
   normalizeTunnelProvider,
 } from './lib/tunnels/types.js';
-import { prepareNotificationLastMessage } from './lib/notifications/index.js';
+import { createLeadQuestionAccess, prepareNotificationLastMessage } from './lib/notifications/index.js';
 import { registerTtsRoutes } from './lib/tts/routes.js';
 import { detectSayTtsCapability } from './lib/tts/capability-runtime.js';
 import { createTerminalRuntime } from './lib/terminal/runtime.js';
@@ -187,7 +187,7 @@ import { createMemoryProjectResolver } from './lib/agent-memory/project-resoluti
 import { createSpacesHost } from './lib/spaces/host.js';
 import { assertSessionMoveWriteAllowed, createOpenCodeMoveAccess, guardMoveWriteUrl, machineWorkExtension } from './lib/machine-work/extension.js';
 import { createMachineAccess } from './lib/machine-work/machine-access.js';
-import { closeMachinesRuntimes, createMachinesRuntime, gateMachinePush, hasMachinesForAgents, identifyHubCaller, machineAwareHostLimit, machineOutbox, machineWork, mergeMachineSessions, nameMachine, nameMachineProject, openMachineFetch, readServerLabel, refusesClientKindByPolicy, setWorkflowAgentResultHandler, stampOwnTurn, subscribeMachineTurnEnds } from './lib/nodes/wiring.js';
+import { closeMachinesRuntimes, createMachinesRuntime, gateMachinePush, hasMachinesForAgents, identifyHubCaller, machineAwareHostLimit, machineOutbox, machineWork, mergeMachineSessions, nameMachine, nameMachineProject, openMachineFetch, readServerLabel, refusesClientKindByPolicy, setWorkflowAgentResultHandler, stampOwnTurn, subscribeMachineLeads, subscribeMachineTurnEnds, updateMachineSessionMetadata } from './lib/nodes/wiring.js';
 import { machineAgentPort } from './lib/nodes/workflow-agents.js';
 import { refuseNodeDirectory } from './lib/nodes/paths.js';
 import { createSpaceArchive } from './lib/spaces/space-archive.js';
@@ -1053,7 +1053,7 @@ const notificationTriggerRuntime = createNotificationTriggerRuntime({
   readSessionMetadata: readStoredSessionMetadata,
   getSpacesHost: () => spacesHost, openRemoteFetch: openMachineFetch, nameRemoteProject: nameMachineProject, nameRemoteMachine: nameMachine, gateTurnPush: gateMachinePush, subscribeRemoteTurnEnds: subscribeMachineTurnEnds,
   isInAutoReview: (sessionId, turnEndedAt) => autoReviewRuntime.speaksFor(sessionId, turnEndedAt),
-  deliverToExtensionChannels: (delivery) => extensionNotificationChannels.deliver(delivery),
+  deliverToExtensionChannels: (delivery) => extensionNotificationChannels.deliver(delivery), leadQuestions: createLeadQuestionAccess({ index: () => sessionIndexRuntime.index, updateHere: updateSessionMetadataWith, updateOnMachine: updateMachineSessionMetadata, subscribeMachineLeads, desktopNotifies: ENV_DESKTOP_NOTIFY, streams: [uiNotificationClients, uiOpenChamberEventClients], sockets: uiNotificationWsClients, push: pushRuntime, apns: apnsRuntime, channels: extensionNotificationChannels }),
 });
 
 const maybeSendPushForTrigger: typeof notificationTriggerRuntime.maybeSendPushForTrigger = (...args) => notificationTriggerRuntime.maybeSendPushForTrigger(...args);
@@ -1187,7 +1187,7 @@ const globalMessageStreamHub = createGlobalMessageStreamHub({
   deltaCoalesceWindowMs: resolveDeltaCoalesceWindowMs(),
 });
 
-const sessionIndexRuntime = createSessionIndexRuntime({ buildOpenCodeUrl, getOpenCodeAuthHeaders, globalEventHub: globalMessageStreamHub, hiddenSessions, observeHidden: sessionLead.observeReview, readArchiveOverlay: () => openChamberSessionService.archiveStore.getAll({ requireComplete: true }) });
+const sessionIndexRuntime = createSessionIndexRuntime({ buildOpenCodeUrl, getOpenCodeAuthHeaders, globalEventHub: globalMessageStreamHub, hiddenSessions, observeHidden: sessionLead.observeReview, observeLead: (record) => notificationTriggerRuntime.leadQuestionNotifier?.observeRecord(record, null), observeNoLead: (sessionId) => notificationTriggerRuntime.leadQuestionNotifier?.forget(sessionId), readArchiveOverlay: () => openChamberSessionService.archiveStore.getAll({ requireComplete: true }) });
 const routingRuntime = createRoutingRuntime({
   dataDir: OPENCHAMBER_DATA_DIR,
   buildOpenCodeUrl,

@@ -40,7 +40,7 @@ export const useWebNotificationStream = (options?: { enabled?: boolean }) => {
 
     return subscribeOpenchamberEvents((event) => {
       if (event.type !== 'notification') return;
-      if (event.payload.kind === 'share-answer' && event.payload.toastOnly === true) return;
+      if (event.payload.toastOnly === true) return;
       const settings = useUIStore.getState();
       if (!settings.nativeNotificationsEnabled) return;
       const focused = isFocused();

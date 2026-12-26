@@ -4,12 +4,14 @@ import { getRuntimeKey } from '@/lib/runtime-switch';
 import { useWorkflowRunsStore } from '@/lib/workflows/store';
 import { reseedHostStatuses, seedGlobalSessionStatusFromHost } from './host-session-status-seed';
 import { afterDelay } from '@/lib/timing/afterDelay';
+import { showLeadQuestionToast } from './lead-question-toast';
 import { shareAnswerToastFor, showShareAnswerToast } from './share-answer-toast';
 
 export const subscribeControlStreamSync = (
   runtimeKey: string,
   apply: (event: ControlStreamSyncEvent) => void,
   showShareAnswer = showShareAnswerToast,
+  showLeadQuestion = showLeadQuestionToast,
 ): (() => void) => {
   const machines = new Set<string>();
   const stopToolView = subscribeNodeToolView();
@@ -27,6 +29,7 @@ export const subscribeControlStreamSync = (
     if (event.type === 'notification') {
       const shareAnswer = shareAnswerToastFor(event.payload);
       if (shareAnswer) showShareAnswer(shareAnswer);
+      showLeadQuestion(event.payload);
     } else if (event.type === 'event-stream-ready') {
       useWorkflowRunsStore.getState().reloadLoaded();
       void seedGlobalSessionStatusFromHost().catch(() => undefined);

@@ -419,6 +419,7 @@ export function createSessionIndex({
     state: () => state,
     whenReady,
     get: (sessionID: string) => entries.get(sessionID) ?? null,
+    isOpenLead: async (sessionID: string) => await whenReady() && leads.has(sessionID),
     entries: (): Iterable<IndexedSession> => entries.values(),
     *tree(root: string): Iterable<IndexedSession> {
       const visit = new Set([root]);

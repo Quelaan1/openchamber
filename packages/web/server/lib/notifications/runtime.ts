@@ -4,12 +4,13 @@ import { createSessionActivityProbe } from '../opencode/session-activity.js';
 import { sessionParentId } from '../session-lineage.js';
 import { isEnterpriseMode } from '../enterprise-mode.js';
 import { genericNotificationTitle, truncateNotificationText } from './message.js';
+import { createLeadQuestionNotifier, type LeadQuestionAccess } from './lead-question-notice.js';
 import { createPullRequestNotifier } from './pull-request-notice.js';
 import { createWorkDoneQueue, readyNoticeDefaults } from './ready-notice.js';
 import { hasErrorMessage, isJsonObject, isString } from './inputs.js';
 import { buildQuestionDeepLinkUrl, buildSessionDeepLinkUrl, createTargetMetadataReader, createTurnReplies, resolveReplyTarget, workflowRunOfQuestion } from './session-target.js';
 import type { JsonValue, NotificationPayload, StoredSessionMetadata } from './contracts.js';
-import { createPushTags, isPluginTag, keepNewest, OPEN_PUSH_TAGS_LIMIT, type PushClaim, type PushTagsStore } from './push-tags.js';
+import { createPushTags, createSessionClearings, keepNewest, type PushClaim, type PushTagsStore } from './push-tags.js';
 import { createPluginPush } from './plugin-push.js';
 import { createTurnDecisions, isPushOnly, pushesHere, type TurnPushDependencies } from './turn-push.js';
 import { createTriggerSource, type TriggerSourceDependencies } from './trigger-source.js';
@@ -136,6 +137,7 @@ export interface NotificationTriggerDependencies extends TurnPushDependencies, T
   isInAutoReview?: (sessionId: string, turnEndedAt: number) => boolean;
   deliverToExtensionChannels?: ((delivery: ExtensionNotificationDelivery) => PromiseLike<void> | void) | null;
   getIsWindowFocused?: WindowFocusResolver | null;
+  leadQuestions?: LeadQuestionAccess | null;
 }
 
 const jsonField = (value: JsonField | StoredSessionMetadata, key: string): JsonField => isJsonObject(value) ? value[key] : undefined;
@@ -206,7 +208,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
   const {
     claimTag: claimPushTag, release: releaseClaim, clearTag: clearPushTag, clearPendingBadge: clearPendingPushBadge, isCurrent: isClaimCurrent,
   } = pushTags;
-  const sessionClearedAt = new Map<string, number>();
+  const clearings = createSessionClearings();
   const turnDecisions = createTurnDecisions(gateTurnPush, subscribeRemoteTurnEnds, (payload, spaceId) => { void maybeSendPushForTrigger(payload, { spaceId }); });
   const pendingWorkDone = createWorkDoneQueue();
   let connectionGeneration = 0;
@@ -231,23 +233,11 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
 
   const clearSessionPushNotifications = async (sessionId: string, { turnStart = false, viewed = false } = {}) => {
     if (!sessionId) return;
-    sessionClearedAt.delete(sessionId);
-    sessionClearedAt.set(sessionId, Date.now());
-    keepNewest(sessionClearedAt, OPEN_PUSH_TAGS_LIMIT);
+    clearings.note(sessionId, turnStart);
     dropPendingShareAnswers(sessionId, turnStart);
     pendingWorkDone.cancel(sessionId);
     await pushTags.restored;
-    const tags = [];
-    for (const [tag, open] of pushTags.open) {
-      if (open.sessionId !== sessionId || (turnStart && isPluginTag(tag))) continue;
-      if (turnStart && open.skipTurnStart) {
-        open.skipTurnStart = false;
-        pushTags.persist();
-        continue;
-      }
-      tags.push(tag);
-    }
-    pushTags.clear(tags);
+    pushTags.clear(pushTags.tagsHandledIn(sessionId, turnStart));
     if (viewed) await clearDescendantPushNotifications(sessionId);
   };
 
@@ -600,7 +590,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
         const classified = verdict ? await verdict : null;
         if (verdict && generation !== connectionGeneration) return;
         const endedAt = payload.properties?.turnEndedAt ?? Date.now();
-        const wasHandled = () => (sessionClearedAt.get(sessionId) ?? 0) >= endedAt;
+        const wasHandled = () => clearings.clearedAt(sessionId) >= endedAt;
         const activeVerdict = classified?.isCurrent() && info.id === classified.messageId ? classified : null;
         let event: 'completion' | 'workDone' | 'waitingOnYou' = 'completion';
         if (activeVerdict?.kind === 'waitingOnYou' && settings.notifyOnWaitingOnYou === true) event = 'waitingOnYou';
@@ -629,7 +619,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
         if (!isPushOnly(payload)) lastReadyNotificationAt.set(sessionId, now);
         const readyTag = `ready-${sessionId}`;
         const claim = pushesHere(spaceId, payload) ? await claimPushTag(readyTag, { sessionId, spaceId }) : undefined;
-        if ((sessionClearedAt.get(sessionId) ?? 0) >= (payload.properties?.turnEndedAt ?? now)) {
+        if (clearings.clearedAt(sessionId) >= (payload.properties?.turnEndedAt ?? now)) {
           if (claim) releaseClaim(readyTag, claim);
           return;
         }
@@ -730,7 +720,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
 
         const errorTag = `error-${sessionId}`;
         const claim = pushesHere(spaceId, payload) ? await claimPushTag(errorTag, { sessionId, spaceId }) : undefined;
-        if ((sessionClearedAt.get(sessionId) ?? 0) >= (payload.properties?.turnEndedAt ?? now)) {
+        if (clearings.clearedAt(sessionId) >= (payload.properties?.turnEndedAt ?? now)) {
           if (claim) releaseClaim(errorTag, claim);
           return;
         }
@@ -821,7 +811,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
         pushQuestionDebounceTimers.delete(sessionId);
         const questionTag = `question-${sessionId}`;
         const claim = await claimPushTag(questionTag, { sessionId, cause: ask.id, spaceId });
-        if ((sessionClearedAt.get(sessionId) ?? 0) >= askedAt) {
+        if (clearings.clearedAt(sessionId) >= askedAt) {
           releaseClaim(questionTag, claim);
           return;
         }
@@ -930,7 +920,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
       }
       const askedAt = Date.now();
       const isHandledSince = () => (requestKey !== null && notifiedPermissionRequests.has(requestKey))
-        || (sessionClearedAt.get(sessionId) ?? 0) >= askedAt;
+        || clearings.clearedAt(sessionId) >= askedAt;
 
       if (isHandledSince()) return;
 
@@ -1103,6 +1093,14 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
     readSettings: readSettingsFromDisk, isWindowFocused: () => getIsWindowFocused?.() === true, showInOpenClients, fanoutPush, sendToChannels,
   });
 
+  const leadQuestionNotifier = deps.leadQuestions ? createLeadQuestionNotifier({
+    ...deps.leadQuestions,
+    readSettings: readSettingsFromDisk, isWindowFocused: () => getIsWindowFocused?.() === true,
+    readRecord: (sessionId, remoteKey) => fetchSessionRecord(sessionId, undefined, remoteKey),
+    seenAt: clearings.seenAt, isAnyUiVisible, emitDesktopNotification, broadcastUiNotification,
+    claimPushTag, releaseClaim, clearPushTag, fanoutPush, sendToChannels,
+  }) : null;
+
   const readSessionSummary = async (sessionId: string) => {
     try {
       const response = await fetch(buildOpenCodeUrl(`/api/session/${encodeURIComponent(sessionId)}`, ''), {
@@ -1187,6 +1185,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
     setGetIsWindowFocused,
     clearPendingPushBadge,
     clearSessionPushNotifications,
+    leadQuestionNotifier,
     sendGoalSettlePush,
     notifyAutoReviewEnded,
     notifyPullRequest,

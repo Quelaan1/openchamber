@@ -22,7 +22,7 @@ export const handleUiNotificationEvent = (notification: OpenchamberNotification,
   const body = trimmedOrUndefined(notification.body)
   const tag = trimmedOrUndefined(notification.tag)
 
-  if (kind === "share-answer" && notification.toastOnly === true) return
+  if (notification.toastOnly === true) return
 
   if (kind === "opencode-claude-retired" || kind === "opencode-claude-retired-unconnected") {
     const dictionary = useI18nStore.getState().dictionary

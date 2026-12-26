@@ -606,6 +606,9 @@ export const createApnsRuntime = (deps: ApnsDependencies) => {
     return devices;
   };
 
+  const hasPushDevices = async () => (await accountDelivery.targets()) !== null
+    || (await readDeliverableDevices(await getInvalidSessionKeys())).length > 0;
+
   const groupByEnvironment = (devices: ApnsDevice[]) => {
     const tokensByEnvironment = new Map<ApnsEnvironment, string[]>();
     for (const entry of devices) {
@@ -749,6 +752,7 @@ export const createApnsRuntime = (deps: ApnsDependencies) => {
     removeApnsToken,
     removeApnsTokenFromAllSessions,
     removeApnsDevicesOfSessions,
+    hasPushDevices,
     sendApnsToAllUiSessions,
     clearApnsNotifications,
     resolveApnsConfig,

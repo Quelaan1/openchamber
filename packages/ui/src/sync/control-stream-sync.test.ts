@@ -28,13 +28,16 @@ test('toasts an answer to a shared page from the control stream, and nothing els
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
   }
   const toasts: string[] = [];
-  const unsubscribe = subscribeControlStreamSync(getRuntimeKey(), () => {}, (shown) => { toasts.push(`${shown.title}|${shown.id}`); });
+  const leads: (string | undefined)[] = [];
+  const unsubscribe = subscribeControlStreamSync(getRuntimeKey(), () => {}, (shown) => { toasts.push(`${shown.title}|${shown.id}`); }, (notice) => { leads.push(notice.title); });
   try {
     const source = EventSourceFixture.instances.at(-1);
     const emit = (properties: { kind: string; title: string; tag: string; sessionId?: string; directory?: string; toastOnly?: boolean }) => source?.onmessage?.({ data: JSON.stringify({ type: 'openchamber:notification', properties }) });
     emit({ kind: 'share-answer', title: 'Yulia answered “Schema”', tag: 'share-ses_1', sessionId: 'ses_1', directory: '/repo', toastOnly: true });
     emit({ kind: 'ready', title: 'Done', tag: 'ready-ses_1' });
     expect(toasts).toEqual(['Yulia answered “Schema”|share-ses_1']);
+    emit({ kind: 'question', title: 'Input needed · Harbour Map', tag: 'lead-question-ses_1', sessionId: 'ses_1', directory: '/repo', toastOnly: true });
+    expect(leads).toContain('Input needed · Harbour Map');
   } finally {
     unsubscribe();
     for (const [name, descriptor] of originals) {

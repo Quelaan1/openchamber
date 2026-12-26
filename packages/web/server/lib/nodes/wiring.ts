@@ -35,7 +35,7 @@ import { openMachineFilePayload } from '../node-self/file-seal.js';
 import type { RelayIdentity } from '../relay/identity.js';
 import { readOpenCodeCatalog } from '../small-model/client.js';
 import { isSessionNotFound } from '../openchamber-sessions/session-metadata-store.js';
-import type { SessionMetadata } from '../openchamber-sessions/session-metadata-store.js';
+import type { MetadataDecider, SessionMetadata } from '../openchamber-sessions/session-metadata-store.js';
 import type { SessionClient } from '../openchamber-sessions/opencode-client-contract.js';
 import { createSpaceFetch } from '../spaces/space-fetch.js';
 import type { Application, ExpressFactory, Request, RequestHandler } from '../shared/http-contracts.js';
@@ -78,6 +78,7 @@ import { projectDelegatedEvent, projectDelegatedParent } from './projection.js';
 import { createResultDelivery } from './result-delivery.js';
 import type { WorkflowAgentResults } from './result-delivery.js';
 import { createNodeSessions, nodeIdOfUpstreamKey } from './sessions.js';
+import { followMachineLeads } from './lead-events.js';
 import { createSatelliteRuntime } from './satellites-wiring.js';
 import { createTurnMessages } from './turn-messages.js';
 import { attachMachineAgentPort, createMachineAgentPort } from './workflow-agents.js';
@@ -126,6 +127,7 @@ const readDefaultBranch = async (directory: string) => {
 
 const MODELS_TTL_MS = 60_000;
 const METADATA_TIMEOUT_MS = 5_000;
+const METADATA_ATTEMPTS = 3;
 const MAX_METADATA_BYTES = 1024 * 1024;
 
 const catalogModelSchema = z.object({ providerID: z.string().min(1), id: z.string().min(1) }).passthrough();
@@ -160,6 +162,7 @@ interface ActiveMachines {
   projectNameOf: (remoteKey: string, directory: string) => Promise<string>;
   machineNameOf: (remoteKey: string) => Promise<string>;
   gatePush: ReturnType<typeof createTurnPushGate>;
+  updateMetadata: (remoteKey: string, sessionId: string, decide: MetadataDecider) => Promise<{ changed: boolean }>;
   machineWork: MachineWork;
   hubCallerOf: (req: IncomingMessage) => Promise<HubCaller | null>;
   hubStandingOf: (req: IncomingMessage) => Promise<HubStanding>;
@@ -176,6 +179,8 @@ export const openMachineFetch = (remoteKey: string) => active?.remoteFetch(remot
 export const nameMachineProject = (remoteKey: string, directory: string) => active?.projectNameOf(remoteKey, directory) ?? machineProjectName([], async () => [], directory);
 export const nameMachine = (remoteKey: string) => active?.machineNameOf(remoteKey) ?? Promise.resolve('');
 export const gateMachinePush = async <Stamp,>(sessionId: string, remoteKey: string | null, stamp: Stamp, kind: TurnKind, replyId: string | null) => (active ? active.gatePush(sessionId, remoteKey, stamp, kind, replyId) : pushNow);
+export const updateMachineSessionMetadata = (remoteKey: string, sessionId: string, decide: MetadataDecider) => active?.updateMetadata(remoteKey, sessionId, decide) ?? Promise.resolve({ changed: false });
+export { subscribeMachineLeads } from './lead-events.js';
 export const identifyHubCaller = (req: IncomingMessage) => active?.hubCallerOf(req) ?? Promise.resolve(null);
 export const identifyHubStanding = (req: IncomingMessage): Promise<HubStanding> => active?.hubStandingOf(req) ?? Promise.resolve('revoked');
 export const machineOutbox = () => active?.outbox ?? null;
@@ -361,6 +366,7 @@ export function createMachinesRuntime<Settings>({ dataDir, pendingWorkflowNodes,
       directory: 'global', nodeId, payload: { type: 'openchamber:node-stream', properties: { nodeId, state: 'list' } },
     }),
   });
+  const unfollowLeads = followMachineLeads(globalEventHub, sessions);
   const dispatcher = createNodeDispatcher({
     project: projectSession,
     nodes: {
@@ -501,6 +507,19 @@ export function createMachinesRuntime<Settings>({ dataDir, pendingWorkflowNodes,
   const metadataPath = (sessionId: string) => `/api/openchamber/sessions/${encodeURIComponent(sessionId)}/metadata`;
   const readNodeMetadata = async (nodeId: string, sessionId: string) => (await nodeMetadataJson(nodeId, metadataPath(sessionId))).metadata;
 
+  const updateNodeMetadata = async (remoteKey: string, sessionId: string, decide: MetadataDecider) => {
+    const nodeId = nodeIdOfUpstreamKey(remoteKey);
+    for (let attempt = 0; nodeId !== null && attempt < METADATA_ATTEMPTS; attempt += 1) {
+      const stored = await readNodeMetadata(nodeId, sessionId);
+      const expected = stored !== null && isJsonObject(stored) ? stored : {};
+      const patch = decide(expected);
+      if (patch === null) return { changed: false };
+      const body: JsonValue = JSON.parse(JSON.stringify({ expected, patch }));
+      if (!(await nodeMetadataJson(nodeId, `${metadataPath(sessionId)}/compare-and-set`, body)).conflict) return { changed: true };
+    }
+    return { changed: false };
+  };
+
   const markNode = async (nodeId: string, sessionId: string, messageId: string, turnId: string) => deliverOnRemote({
     messageId,
     turnId,
@@ -632,6 +651,7 @@ export function createMachinesRuntime<Settings>({ dataDir, pendingWorkflowNodes,
 
   let closeSockets: () => void = () => undefined;
   const close = () => {
+    unfollowLeads();
     extension?.close?.();
     setHubIdentifier(null);
     attachMachineAgentPort(null);
@@ -671,6 +691,7 @@ export function createMachinesRuntime<Settings>({ dataDir, pendingWorkflowNodes,
       return nodeId ? host.nameOf(nodeId) : '';
     },
     gatePush,
+    updateMetadata: updateNodeMetadata,
     machineWork: { route: (action, input, contextDirectory, options, here) => machineWorkRouter.route(action, input, { contextSessionId: options.contextSessionId ?? null, contextDirectory: z.string().min(1).safeParse(contextDirectory).data ?? null }, here), reserveSlot },
     hubCallerOf,
     hubStandingOf: async (req) => hubStandingOf(await clientOf(req)),

@@ -24,6 +24,8 @@ const newestFirst = (left: IndexedSession, right: IndexedSession) =>
 
 interface SessionIndexRuntimeOptions {
   observeHidden?: (record: JsonValue) => void;
+  observeLead?: (record: JsonValue) => void;
+  observeNoLead?: (sessionID: string) => void;
   buildOpenCodeUrl: (route: string, prefix: string) => string;
   getOpenCodeAuthHeaders: () => Record<string, string>;
   globalEventHub: Pick<GlobalMessageStreamHub, 'subscribeStatus'>;
@@ -38,6 +40,8 @@ export const createSessionIndexRuntime = ({
   readArchiveOverlay,
   hiddenSessions,
   observeHidden,
+  observeLead,
+  observeNoLead,
 }: SessionIndexRuntimeOptions) => {
   const readJson = async (route: string): Promise<JsonValue | undefined> => {
     const response = await fetch(buildOpenCodeUrl(route, ''), { headers: getOpenCodeAuthHeaders(), signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
@@ -64,6 +68,8 @@ export const createSessionIndexRuntime = ({
     onEntry: (entry, record) => {
       if (entry.hidden) hiddenSessions.add(entry.id);
       if (entry.hidden && entry.kind === 'lead-review') observeHidden?.(record);
+      if (entry.leadDirectory === null) observeNoLead?.(entry.id);
+      else observeLead?.(record);
     },
     onChange: (change) => {
       for (const listener of changeListeners) listener(change);

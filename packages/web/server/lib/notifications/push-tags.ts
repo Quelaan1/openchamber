@@ -48,6 +48,27 @@ const PLUGIN_TAG_PREFIX = 'plugin-';
 
 export const isPluginTag = (tag: JsonValue): tag is string => isString(tag) && tag.startsWith(PLUGIN_TAG_PREFIX);
 
+export const LEAD_QUESTION_TAG_PREFIX = 'lead-question-';
+const outlivesTurnStart = (tag: JsonValue) => isPluginTag(tag) || (isString(tag) && tag.startsWith(LEAD_QUESTION_TAG_PREFIX));
+
+export const createSessionClearings = () => {
+  const cleared = new Map<string, number>();
+  const seen = new Map<string, number>();
+  const note = (times: Map<string, number>, sessionId: string) => {
+    times.delete(sessionId);
+    times.set(sessionId, Date.now());
+    keepNewest(times, OPEN_PUSH_TAGS_LIMIT);
+  };
+  return {
+    note: (sessionId: string, turnStart: boolean) => {
+      note(cleared, sessionId);
+      if (!turnStart) note(seen, sessionId);
+    },
+    clearedAt: (sessionId: string) => cleared.get(sessionId) ?? 0,
+    seenAt: (sessionId: string) => seen.get(sessionId) ?? 0,
+  };
+};
+
 export const keepNewest = <Key, Value>(map: Map<Key, Value>, limit: number) => {
   while (map.size > limit) {
     const oldest = map.keys().next();
@@ -232,6 +253,20 @@ export const createPushTags = (
     });
   };
 
+  const tagsHandledIn = (sessionId: string, turnStart: boolean) => {
+    const tags = [];
+    for (const [tag, claim] of open) {
+      if (claim.sessionId !== sessionId || (turnStart && outlivesTurnStart(tag))) continue;
+      if (turnStart && claim.skipTurnStart) {
+        claim.skipTurnStart = false;
+        persist();
+        continue;
+      }
+      tags.push(tag);
+    }
+    return tags;
+  };
+
   const clearTag = async (tag: string, cause: JsonValue = null) => {
     await restored;
     const head = open.get(tag);
@@ -240,7 +275,7 @@ export const createPushTags = (
   };
 
   return {
-    open, restored, persist, claimTag, claimRestoredTag, isCurrent, release, clear, clearTag, recordDelivery, nextNotificationId,
+    open, restored, persist, claimTag, claimRestoredTag, isCurrent, release, clear, clearTag, tagsHandledIn, recordDelivery, nextNotificationId,
     detach: (tag: string) => {
       if (open.delete(tag)) persist();
     },

@@ -107,6 +107,10 @@ test('shares one control stream, deduplicates main-stream delivery, and retires 
     // away; its toast comes from the control stream sync (control-stream-sync.ts).
     const answer = { title: 'Toast only', body: 'Picked B', kind: 'share-answer', tag: 'share-ses_1', sessionId: 'ses_1', directory: '/repo', requireHidden: true, toastOnly: true };
     await act(async () => source.emit(answer));
+    const hasFocus = document.hasFocus;
+    document.hasFocus = () => false;
+    await act(async () => source.emit({ ...answer, title: 'Input needed', kind: 'question', tag: 'lead-question-ses_1', showWhenFocused: true }));
+    document.hasFocus = hasFocus;
     expect(delivered).toEqual(['Done']);
 
     configureRuntimeUrlResolver({ apiBaseUrl: 'http://other-runtime.test', realtimeBaseUrl: 'http://other-runtime.test' });

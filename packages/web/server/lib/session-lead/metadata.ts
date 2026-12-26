@@ -122,6 +122,7 @@ const leadSchema = leadMarkSchema.extend({
   digest: digestSchema.optional().catch(undefined),
   dismissed: z.array(z.string()).catch([]).optional(),
   answered: z.array(z.string()).catch([]).optional(),
+  told: z.array(z.string()).catch([]).optional(),
   avatar: z.object({ icon: z.string(), color: z.string().optional().catch(undefined) }).optional().catch(undefined),
 });
 
@@ -152,6 +153,18 @@ export const openDigest = (lead: Pick<Lead, 'digest' | 'answered'>): LeadDigest 
   if (!lead.digest) return undefined;
   const isAnswered = answeredTest(lead);
   return { ...lead.digest, questions: lead.digest.questions.filter((question) => !isAnswered(question)) };
+};
+
+export const openQuestions = (metadata: SessionMetadata | null | undefined) => {
+  const lead = readLead(metadata);
+  const questions = lead ? openDigest(lead)?.questions ?? [] : [];
+  const told = new Set(lead?.told ?? []);
+  return { questions, untold: questions.map(answeredKey).filter((key) => !told.has(key)) };
+};
+
+export const toldPatch = (metadata: SessionMetadata | null | undefined) => {
+  const { questions, untold } = openQuestions(metadata);
+  return untold.length > 0 ? { openchamber: { lead: { told: questions.map(answeredKey) } } } : null;
 };
 
 const jsonListSchema = z.string().transform((text, context) => {

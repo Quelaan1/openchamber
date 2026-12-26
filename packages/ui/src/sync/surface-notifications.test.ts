@@ -25,6 +25,23 @@ afterEach(() => {
 });
 
 describe('handleUiNotificationEvent', () => {
+  test('sends no system notification for a lead question that is a toast only', () => {
+    const sent: NotificationPayload[] = [];
+    const unavailable = (): never => { throw new Error('not used here'); };
+    registerRuntimeAPIs({
+      get runtime(): never { return unavailable(); },
+      get terminal(): never { return unavailable(); },
+      get git(): never { return unavailable(); },
+      get settings(): never { return unavailable(); },
+      get permissions(): never { return unavailable(); },
+      get sourceControl(): never { return unavailable(); },
+      get files(): never { return unavailable(); },
+      notifications: { notifyAgentCompletion: async (payload?: NotificationPayload) => { if (payload) sent.push(payload); return true; }, canNotify: () => true },
+    });
+    handleUiNotificationEvent({ kind: 'question', title: 'Input needed · Harbour Map', sessionId: 'ses_1', directory: '/repo', requireHidden: true, showWhenFocused: true, toastOnly: true }, 'global');
+    expect(sent).toEqual([]);
+  });
+
   test('hands the run of a question without a session to the notification, so its click opens that run', () => {
     const sent: NotificationPayload[] = [];
     const unavailable = (): never => { throw new Error('not used here'); };
