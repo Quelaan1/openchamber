@@ -9,6 +9,7 @@ import { OWN_UPDATER_FEED } from '../../packages/electron/updater-feed.mjs';
 import { verifyUpdateManifest } from '../../packages/electron/scripts/verify-update-manifest.mjs';
 import { renderUpdateNotes } from '../../packages/web/server/lib/changelog/update-notes.ts';
 import { compareVersions } from '../../packages/web/server/lib/version-order.ts';
+import { testApp } from './tests.mjs';
 import { composeNotes, newestOwn, nextOwn, officialPart, pendingWork } from './version.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -180,7 +181,9 @@ const checkCode = () => {
   step('install packages', 'bun', ['install', '--frozen-lockfile']);
   step('type check', 'bun', ['run', 'type-check']);
   step('lint', 'bun', ['run', 'lint']);
-  step('tests', 'bun', ['run', 'test']);
+  console.log('\n[own-version] tests');
+  const failed = testApp(ROOT);
+  if (failed.length > 0) throw new Stop(`These tests fail, also when run alone. Nothing was published.\n${failed.join('\n')}`);
 };
 
 const release = () => {
