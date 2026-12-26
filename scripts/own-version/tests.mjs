@@ -12,6 +12,8 @@ export const KNOWN_FAILURES = [
   // external-plugin-bridge.test.js, seen with 2.12.0
   'stays dormant when closed, activates tools and hides builtins when running, and restores on close',
   'registers extension skills and commands while active and clears them on close',
+  // spaces/code-in.test.js, seen with 2.12.0: git's own watcher does not start in the test's control step
+  'starts no fsmonitor daemon for a user with core.fsmonitor=true, and leaves none of its files',
 ];
 
 const ALONE_TRIES = 2;
@@ -26,8 +28,11 @@ export const failedSuites = (report, root) => report.testResults
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const exceptKnown = (known) => (known.length > 0 ? ['-t', `^(?!.*(?:${known.map(escape).join('|')}))`] : []);
 
+// The release may run with a commit address in the environment; the app's git tests expect none.
+const { GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL, ...testEnv } = process.env;
+
 const run = (cwd, command, args, stdio = 'inherit') => {
-  const result = spawnSync(command, args, { cwd, stdio, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+  const result = spawnSync(command, args, { cwd, stdio, env: testEnv, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
   if (result.error) throw result.error;
   return result;
 };
