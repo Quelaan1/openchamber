@@ -19,3 +19,16 @@ test('only the known failing tests are left out', () => {
   assert.equal(pattern.test('suite reads (all) files'), false);
   assert.equal(pattern.test('suite reads some files'), true);
 });
+
+test('the tests see a PATH set after loading, and no commit address', async () => {
+  const { testEnv } = await import('./tests.mjs');
+  const before = { ...process.env };
+  try {
+    process.env.PATH = '/pinned';
+    process.env.GIT_AUTHOR_EMAIL = 'someone@example.com';
+    assert.equal(testEnv().PATH, '/pinned');
+    assert.equal(testEnv().GIT_AUTHOR_EMAIL, undefined);
+  } finally {
+    process.env = before;
+  }
+});

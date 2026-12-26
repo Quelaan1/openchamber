@@ -29,10 +29,14 @@ const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const exceptKnown = (known) => (known.length > 0 ? ['-t', `^(?!.*(?:${known.map(escape).join('|')}))`] : []);
 
 // The release may run with a commit address in the environment; the app's git tests expect none.
-const { GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL, ...testEnv } = process.env;
+// Read at each run: the release puts the pinned Bun on PATH only after this file has loaded.
+export const testEnv = () => {
+  const { GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL, ...env } = process.env;
+  return env;
+};
 
 const run = (cwd, command, args, stdio = 'inherit') => {
-  const result = spawnSync(command, args, { cwd, stdio, env: testEnv, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+  const result = spawnSync(command, args, { cwd, stdio, env: testEnv(), encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
   if (result.error) throw result.error;
   return result;
 };
