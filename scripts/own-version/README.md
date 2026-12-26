@@ -21,6 +21,7 @@ bun scripts/own-version/own-version.mjs check     # prints what is waiting to be
 bun scripts/own-version/own-version.mjs package   # builds and signs without tests, to try the packaging
 bun scripts/own-version/own-version.mjs build     # merges, tests, builds and signs, publishes nothing
 bun scripts/own-version/own-version.mjs release   # the same, then publishes
+scripts/own-version/release-detached.sh           # release, safe from the end of the shell that started it
 ```
 
 `release` stops without publishing when anything fails. When an official release changed the same code as we did, it leaves the merge open and names the files: settle them, keep both behaviours, commit, run it again. When OpenChamber has accepted one of our changes, take their version and drop ours.
