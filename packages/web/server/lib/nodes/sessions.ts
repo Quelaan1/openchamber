@@ -500,6 +500,14 @@ export function createNodeSessions({ host, hubName, readHubProjects, hubHolds, c
     return limit - Math.min(count, Math.floor(limit / 2));
   };
 
+  const readFully = async (nodeId: string) => {
+    const node = (await host.known()).find(({ id }) => id === nodeId);
+    if (!node) return true;
+    await refresh(node, true);
+    const state = index.snapshot().find((entry) => entry.key === upstreamKeyOfNode(nodeId))?.state;
+    return state === 'complete' || state === 'partial';
+  };
+
   const settleLists = () => Promise.all([...refreshing.values()].map(({ done }) => done));
   const invalidate = (nodeId: string, sessionID?: string) => {
     readAt.delete(nodeId);
@@ -508,7 +516,7 @@ export function createNodeSessions({ host, hubName, readHubProjects, hubHolds, c
       refreshing.get(nodeId)?.scan.changedIds.add(sessionID);
     }
   };
-  return { index, hostPageLimit, mergeSessionList, holderOf, confirmHolder, findHolder, forgetInconclusiveOwners, forget, restored, settleLists, flushClaims: async () => { await settleLists(); await durable; await claimsStore?.flush(); }, invalidate };
+  return { index, hostPageLimit, mergeSessionList, readFully, holderOf, confirmHolder, findHolder, forgetInconclusiveOwners, forget, restored, settleLists, flushClaims: async () => { await settleLists(); await durable; await claimsStore?.flush(); }, invalidate };
 }
 
 export type NodeSessions = ReturnType<typeof createNodeSessions>;

@@ -11,7 +11,7 @@ const leadMetadata = (questions, lead = {}) => ({ openchamber: { lead: { at: 1, 
 
 /** One session store shared by every server that sees the lead, as OpenCode's metadata is. */
 const makeStore = (metadata, extra = {}) => {
-  const session = { id: 'ses_lead', title: 'Starless Siege', metadata, ...extra };
+  const session = { id: 'ses_lead', title: 'Harbour Map', metadata, ...extra };
   return {
     session,
     ask: (questions, lead) => { session.metadata = mergeMetadataPatch(session.metadata, leadMetadata(questions, lead)); },
@@ -47,7 +47,7 @@ const makeServer = (store, { settings = {}, focused = false, visible = focused, 
     getIsWindowFocused: () => focused,
     buildOpenCodeUrl: (path) => `${url}${path}`,
     getOpenCodeAuthHeaders: () => ({}),
-    openRemoteFetch: () => async () => Response.json({ data: store.session }),
+    openRemoteFetch: () => async () => (store.deleted ? new Response(null, { status: 404 }) : Response.json({ data: store.session })),
     leadQuestions: {
       isOpenLeadHere,
       updateMetadata: (_sessionId, _remoteKey, decide) => store.update(decide),
@@ -94,7 +94,7 @@ describe('a lead asks something new', () => {
     await settle();
     expect(server.emitDesktopNotification).toHaveBeenCalledTimes(1);
     expect(server.emitDesktopNotification).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'question', title: 'Input needed · Starless Siege', body: 'Ship on Friday?\nWhich icon?', sessionId: 'ses_lead', requireHidden: true,
+      kind: 'question', title: 'Input needed · Harbour Map', body: 'Ship on Friday?\nWhich icon?', sessionId: 'ses_lead', requireHidden: true,
     }));
     expect(server.sendPushToAllUiSessions).toHaveBeenCalledTimes(1);
     expect(server.sendApnsToAllUiSessions).toHaveBeenCalledTimes(1);
@@ -331,6 +331,95 @@ describe('a lead asks something new', () => {
       expect(server.clearApnsNotifications).toHaveBeenCalledWith(expect.objectContaining({ tags: [expect.stringContaining('lead-question-ses_lead@')] }));
       dispatch({ type: 'disconnect' });
     }
+  });
+
+  it('tells once when the claim was stored but its reply got lost, and leaves a question another server claimed', async () => {
+    for (const claimedByOther of [false, true]) {
+      const store = makeStore(leadMetadata([question('q1', 1)]));
+      const { update } = store;
+      let lost = true;
+      store.update = async (decide) => {
+        if (!lost) return update(decide);
+        lost = false;
+        if (claimedByOther) store.ask([question('q1', 1)], { told: ['q1@1'], toldBy: 'another-server' });
+        else await update(decide);
+        throw new Error('timed out');
+      };
+      const hub = makeServer(store, { remoteKey: REMOTE });
+      hub.event();
+      await settle(2_000);
+      hub.event();
+      await settle(130_000);
+      expect(hub.emitDesktopNotification).toHaveBeenCalledTimes(claimedByOther ? 0 : 1);
+    }
+  });
+
+  it('tells a question asked while the last attempt for an earlier one was failing', async () => {
+    const store = makeStore(leadMetadata([question('q1', 1, 'First')]));
+    const { update } = store;
+    const server = makeServer(store);
+    let attempts = 0;
+    store.update = async (decide) => {
+      attempts += 1;
+      if (attempts > 3) return update(decide);
+      if (attempts === 3) {
+        store.ask([question('q1', 1, 'First'), question('q2', 2, 'Second')]);
+        server.event();
+      }
+      throw new Error('unreachable');
+    };
+    server.event();
+    await settle(130_000);
+    expect(bodies(server)).toEqual(['First\nSecond']);
+  });
+
+  it('does not tell a question again when its answer did not arrive and it opens again', async () => {
+    const store = makeStore(leadMetadata([question('q1', 1, 'First')]));
+    const server = makeServer(store);
+    server.event();
+    await settle();
+    store.ask([question('q1', 1, 'First'), question('q2', 2, 'Second')], { answered: ['q1@1'] });
+    server.event();
+    await settle();
+    store.ask([question('q1', 1, 'First'), question('q2', 2, 'Second')], { answered: [] });
+    server.event();
+    await settle();
+    expect(bodies(server)).toEqual(['First', 'Second']);
+  });
+
+  it("clears the notice of a machine's lead that was archived or deleted while the hub was away", async () => {
+    for (const change of [
+      (store) => { store.session.time = { archived: 9 }; return [store.session]; },
+      (store) => { store.session.time = { archived: 9 }; return []; },
+      (store) => { store.deleted = true; return []; },
+    ]) {
+      const store = makeStore(leadMetadata([question('q1', 1)]));
+      const hub = makeServer(store, { remoteKey: REMOTE });
+      hub.event();
+      await settle();
+      hub.access.machineNews({ remoteKey: REMOTE, records: [] });
+      hub.access.machineNews({ remoteKey: 'node:0123456789ab', records: [] });
+      await settle();
+      expect(hub.clearApnsNotifications).not.toHaveBeenCalled();
+      hub.access.machineNews({ remoteKey: REMOTE, records: change(store) });
+      await settle();
+      expect(hub.clearApnsNotifications).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it.each(['session.archived', 'session.deleted'])("clears the notice of a machine's lead on %s", async (type) => {
+    const store = makeStore(leadMetadata([question('q1', 1)]));
+    const hub = makeServer(store, { remoteKey: REMOTE });
+    const gone = { remoteKey: REMOTE, events: [{ type, properties: { sessionID: 'ses_lead' } }] };
+    hub.event();
+    await settle();
+    expect(hub.sendApnsToAllUiSessions).toHaveBeenCalledTimes(1);
+    hub.access.machineNews({ ...gone, events: [{ type, properties: { sessionID: 'ses_other' } }] });
+    await settle();
+    expect(hub.clearApnsNotifications).not.toHaveBeenCalled();
+    hub.access.machineNews(gone);
+    await settle();
+    expect(hub.clearApnsNotifications).toHaveBeenCalledWith(expect.objectContaining({ tags: [expect.stringContaining('lead-question-ses_lead@')] }));
   });
 
   it.each([[null, '/repo'], [REMOTE, '/nodes/f0f00f5875a1/repo']])('shows an in-app toast only, once, while the user is in the app (lead at %s)', async (remoteKey, directory) => {

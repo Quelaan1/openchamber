@@ -267,6 +267,11 @@ export const createPushTags = (
     return tags;
   };
 
+  const leadSessionsOf = async (spaceId: string) => {
+    await restored;
+    return [...open].filter(([tag, claim]) => isString(tag) && tag.startsWith(LEAD_QUESTION_TAG_PREFIX) && claim.spaceId === spaceId).map(([, claim]) => claim.sessionId);
+  };
+
   const clearTag = async (tag: string, cause: JsonValue = null) => {
     await restored;
     const head = open.get(tag);
@@ -275,7 +280,7 @@ export const createPushTags = (
   };
 
   return {
-    open, restored, persist, claimTag, claimRestoredTag, isCurrent, release, clear, clearTag, tagsHandledIn, recordDelivery, nextNotificationId,
+    open, restored, persist, claimTag, claimRestoredTag, isCurrent, release, clear, clearTag, tagsHandledIn, leadSessionsOf, recordDelivery, nextNotificationId,
     detach: (tag: string) => {
       if (open.delete(tag)) persist();
     },

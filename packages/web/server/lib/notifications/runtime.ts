@@ -358,7 +358,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
     setCachedSessionParentId(sessionId, directory, spaceId, parentID);
   };
 
-  const fetchSessionRecord = async (sessionId: string, directory: string | undefined, spaceId: string | null, signal = AbortSignal.timeout(2000)) => {
+  const fetchSessionRecord = async (sessionId: string, directory: string | undefined, spaceId: string | null, signal = AbortSignal.timeout(2000), onNotFound?: () => void) => {
     try {
       const source = sourceFor(spaceId);
       const base = source.buildOpenCodeUrl(`/api/session/${encodeURIComponent(sessionId)}`, '');
@@ -371,6 +371,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
         },
         signal,
       });
+      if (response.status === 404) onNotFound?.();
       if (!response.ok) return null;
       const session: JsonField = unwrapOpenCodeResponse(await response.json().catch(() => null));
       return isJsonObject(session) ? session : null;
@@ -1096,7 +1097,7 @@ export const createNotificationTriggerRuntime = (deps: NotificationTriggerDepend
   const leadQuestionNotifier = deps.leadQuestions ? createLeadQuestionNotifier({
     ...deps.leadQuestions,
     readSettings: readSettingsFromDisk, isWindowFocused: () => getIsWindowFocused?.() === true,
-    readRecord: (sessionId, remoteKey) => fetchSessionRecord(sessionId, undefined, remoteKey),
+    readRecord: (sessionId, remoteKey, onNotFound) => fetchSessionRecord(sessionId, undefined, remoteKey, undefined, onNotFound), noticedLeadsOf: pushTags.leadSessionsOf,
     seenAt: clearings.seenAt, isAnyUiVisible, emitDesktopNotification, broadcastUiNotification,
     claimPushTag, releaseClaim, clearPushTag, fanoutPush, sendToChannels,
   }) : null;

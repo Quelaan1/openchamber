@@ -23,7 +23,7 @@ history read leaves the decision to the next pass, which sees that row too.
 ## Ownership
 
 A lead is a session the user marked, or asked an agent to start, to own a direction of work
-(`metadata.openchamber.lead = { at, digest?, dismissed?, answered?, told?, avatar? }`): it hands work to the
+(`metadata.openchamber.lead = { at, digest?, dismissed?, answered?, told?, toldBy?, avatar? }`): it hands work to the
 sessions it creates with `ownWork`, checks what comes back against the
 outcome it agreed with the user, and keeps a brief and a digest. This module
 owns everything that only leads have on the server: the brief file and the
@@ -408,8 +408,9 @@ page and lets other clients pay only for the digest they already show.
   question is accepted. Reads (`openDigest`: the no-argument call, the sleep
   note) leave answered questions out. Suggestions the user declined
   (`lead.dismissed`) are left out, and the answer tells the lead which.
-- `lead.told` names the open questions the user was notified about, as
-  `<id>@<at>`. Only the notifier writes it (`../notifications/lead-question-notice.ts`).
+- `lead.told` names the digest's questions the user was notified about, as
+  `<id>@<at>`, and `lead.toldBy` the last claim. Only the notifier writes them
+  (`../notifications/lead-question-notice.ts`).
 - A digest stored as lines (`needsYou`, `now`, `news` as strings) still
   reads: each `needsYou` item is a question with `id` `q-` plus an FNV-1a
   hash of its text in base 36, the text as `title`, empty `about` and

@@ -7,14 +7,31 @@ import { upstreamKeyOfNode } from './sessions.js';
 
 export type MachineLeadNews = { remoteKey: string } & ({ records: UpstreamSessionList['records'] } | { events: TranslatedEvent[] });
 
+interface ListRead {
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+const READ_AGAIN_MS = [10_000, 30_000, 60_000];
+
 const listeners = new Set<(news: MachineLeadNews) => void>();
 export const subscribeMachineLeads = (listener: (news: MachineLeadNews) => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
 
-export const followMachineLeads = (hub: Pick<GlobalMessageStreamHub, 'subscribeEvent'>, sessions: Pick<NodeSessions, 'index' | 'invalidate' | 'mergeSessionList'>) => (
-  hub.subscribeEvent(({ nodeId, payload, translated }) => {
+export const followMachineLeads = (hub: Pick<GlobalMessageStreamHub, 'subscribeEvent'>, sessions: Pick<NodeSessions, 'index' | 'invalidate' | 'readFully'>) => {
+  const reads = new Map<string, ListRead>();
+  const read = async (nodeId: string, attempt = 0) => {
+    clearTimeout(reads.get(nodeId)?.timer);
+    const current: ListRead = {};
+    reads.set(nodeId, current);
+    const isRead = await sessions.readFully(nodeId).catch(() => false);
+    const delay = READ_AGAIN_MS[attempt];
+    if (reads.get(nodeId) !== current) return;
+    if (isRead || delay === undefined) reads.delete(nodeId);
+    else current.timer = setTimeout(() => { void read(nodeId, attempt + 1); }, delay).unref();
+  };
+  const unsubscribe = hub.subscribeEvent(({ nodeId, payload, translated }) => {
     if (!nodeId) return;
     const remoteKey = upstreamKeyOfNode(nodeId);
     const tell = (news: MachineLeadNews) => { for (const listener of listeners) listener(news); };
@@ -24,8 +41,13 @@ export const followMachineLeads = (hub: Pick<GlobalMessageStreamHub, 'subscribeE
     }
     if (payload.properties.state === 'connected') {
       sessions.invalidate(nodeId);
-      void sessions.mergeSessionList([], 0, nodeId).catch(() => undefined);
+      void read(nodeId);
     }
     if (payload.properties.state === 'list') tell({ remoteKey, records: sessions.index.snapshot().find(({ key }) => key === remoteKey)?.records ?? [] });
-  }, { remotes: true })
-);
+  }, { remotes: true });
+  return () => {
+    unsubscribe();
+    for (const { timer } of reads.values()) clearTimeout(timer);
+    reads.clear();
+  };
+};

@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { openQuestions, toldPatch } from '../session-lead/metadata.js';
+import { openQuestions, readLead, toldPatch } from '../session-lead/metadata.js';
 import { sessionOwnerId } from '../session-lineage.js';
 import type { MachineLeadNews } from '../nodes/lead-events.js';
 import type { MetadataDecider } from '../openchamber-sessions/session-metadata-store.js';
@@ -20,17 +21,23 @@ const ATTEMPTS = 3;
 export const HUB_TELLS_FIRST_MS = 30_000;
 
 const metadataSchema = z.looseObject({});
+const timeSchema = z.object({ archived: z.number().nullish() }).nullish();
 const recordSchema = z.object({
   title: z.string().catch(''),
   parentID: z.string().nullish(),
-  time: z.object({ archived: z.number().nullish() }).nullish(),
+  time: timeSchema,
   metadata: metadataSchema.nullish(),
   location: z.object({ directory: z.string().min(1) }).nullish().catch(null),
 });
-const listedSchema = z.object({ id: z.string().min(1), metadata: metadataSchema });
+const listedSchema = z.object({ id: z.string().min(1), metadata: metadataSchema.nullish(), time: timeSchema.catch(null) });
 const eventSchema = z.object({
   type: z.literal('session.metadata.updated'),
   properties: z.object({ sessionID: z.string().min(1), metadata: metadataSchema }),
+});
+
+const goneSchema = z.object({
+  type: z.enum(['session.archived', 'session.deleted']),
+  properties: z.object({ sessionID: z.string().min(1) }),
 });
 
 interface LeadQuestionSettings {
@@ -50,7 +57,8 @@ export interface LeadQuestionAccess {
 
 interface LeadQuestionDependencies<Settings extends LeadQuestionSettings> extends LeadQuestionAccess {
   readSettings: () => Promise<Settings>;
-  readRecord: (sessionId: string, remoteKey: string | null) => Promise<JsonObject | null>;
+  readRecord: (sessionId: string, remoteKey: string | null, onNotFound?: () => void) => Promise<JsonObject | null>;
+  noticedLeadsOf: (remoteKey: string) => Promise<string[]>;
   isWindowFocused: () => boolean;
   isAnyUiVisible: () => boolean;
   seenAt: (sessionId: string) => number;
@@ -72,10 +80,16 @@ interface Notice {
   newestAskedAt: number;
 }
 
+interface Claim {
+  id: string;
+  isSent: boolean;
+  newestAskedAt: number;
+}
+
 const keyOf = (sessionId: string, remoteKey: string | null) => `${remoteKey ?? ''}\0${sessionId}`;
 
 export const createLeadQuestionNotifier = <Settings extends LeadQuestionSettings>({
-  readSettings, readRecord, isOpenLeadHere, updateMetadata, isHubWatching, canReachAnyone, subscribeMachineLeads,
+  readSettings, readRecord, noticedLeadsOf, isOpenLeadHere, updateMetadata, isHubWatching, canReachAnyone, subscribeMachineLeads,
   isWindowFocused, isAnyUiVisible, seenAt, emitDesktopNotification, broadcastUiNotification, claimPushTag, releaseClaim, clearPushTag, fanoutPush, sendToChannels,
 }: LeadQuestionDependencies<Settings>) => {
   const running = new Map<string, { again: boolean }>();
@@ -120,7 +134,7 @@ export const createLeadQuestionNotifier = <Settings extends LeadQuestionSettings
     sendToChannels({ kind: 'question', title, body, tag, sessionId, directory, sessionName: name }, settings);
   };
 
-  const tell = async (sessionId: string, remoteKey: string | null) => {
+  const tell = async (sessionId: string, remoteKey: string | null, claim: Claim) => {
     if (remoteKey === null && !await isOpenLeadHere(sessionId)) return;
     const record = recordSchema.safeParse(await readRecord(sessionId, remoteKey)).data;
     if (!record) throw new Error('the lead could not be read');
@@ -128,23 +142,29 @@ export const createLeadQuestionNotifier = <Settings extends LeadQuestionSettings
     const settings = await readSettings();
     if (settings.notifyOnQuestion === false || !await canReachAnyone(settings.nativeNotificationsEnabled === true)) return;
     let titles: string[] = [];
-    let newestAskedAt = 0;
+    let isStored = false;
     const { changed } = await updateMetadata(sessionId, remoteKey, (metadata) => {
       const { questions, untold } = openQuestions(metadata);
-      const asked = askedAt.get(keyOf(sessionId, remoteKey));
-      newestAskedAt = Math.max(...untold.map((question) => asked?.get(question) ?? Infinity));
       titles = questions.map(({ title, question }) => title.trim() || question.trim()).filter(Boolean);
-      return toldPatch(metadata);
+      isStored = !claim.isSent && questions.length > 0 && untold.length === 0 && readLead(metadata)?.toldBy === claim.id;
+      if (untold.length > 0) {
+        const asked = askedAt.get(keyOf(sessionId, remoteKey));
+        claim.newestAskedAt = Math.max(...untold.map((question) => asked?.get(question) ?? Infinity));
+      }
+      return toldPatch(metadata, claim.id);
     });
-    if (changed) await send({ sessionId, remoteKey, name: record.title.trim(), titles, directory: directoryOf(record.location?.directory, remoteKey), newestAskedAt }, settings);
+    if (!changed && !isStored) return;
+    claim.isSent = true;
+    await send({ sessionId, remoteKey, name: record.title.trim(), titles, directory: directoryOf(record.location?.directory, remoteKey), newestAskedAt: claim.newestAskedAt }, settings);
   };
 
   const tellWithRetry = async (sessionId: string, remoteKey: string | null) => {
     await wait(ASK_DEBOUNCE_MS);
     if (remoteKey === null && isHubWatching()) await wait(HUB_TELLS_FIRST_MS);
+    const claim = { id: randomUUID(), isSent: false, newestAskedAt: 0 };
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await tell(sessionId, remoteKey);
+        return await tell(sessionId, remoteKey, claim);
       } catch (error) {
         if (attempt === ATTEMPTS) throw error;
         await wait(RETRY_MS);
@@ -168,33 +188,47 @@ export const createLeadQuestionNotifier = <Settings extends LeadQuestionSettings
     const drain = async () => {
       do {
         run.again = false;
-        await tellWithRetry(sessionId, remoteKey);
+        await tellWithRetry(sessionId, remoteKey).catch((error) => {
+          console.warn('[Notification] lead question notification failed:', hasErrorMessage(error) ? error.message : error);
+        });
       } while (run.again);
+      running.delete(key);
     };
-    void drain().catch((error) => {
-      console.warn('[Notification] lead question notification failed:', hasErrorMessage(error) ? error.message : error);
-    }).finally(() => { running.delete(key); });
+    void drain();
   };
 
+  const forget = (sessionId: string, remoteKey: string | null = null) => {
+    askedAt.delete(keyOf(sessionId, remoteKey));
+    void clearPushTag(`${LEAD_QUESTION_TAG_PREFIX}${sessionId}`);
+  };
   const observeRecord = <Listed,>(record: Listed, remoteKey: string | null) => {
     const listed = listedSchema.safeParse(record).data;
-    if (listed) observe(listed.id, remoteKey, listed.metadata);
+    if (listed?.time?.archived) forget(listed.id, remoteKey);
+    else if (listed) observe(listed.id, remoteKey, listed.metadata ?? {});
+    return listed?.id;
+  };
+  const forgetGone = async (remoteKey: string, listed: Set<string | undefined>) => {
+    for (const sessionId of await noticedLeadsOf(remoteKey)) {
+      if (listed.has(sessionId)) continue;
+      let isGone = false;
+      const record = await readRecord(sessionId, remoteKey, () => { isGone = true; }).catch(() => null);
+      if (isGone || recordSchema.safeParse(record).data?.time?.archived) forget(sessionId, remoteKey);
+    }
   };
   const observeEvent = <Event,>(event: Event, remoteKey: string | null) => {
+    const gone = goneSchema.safeParse(event).data;
+    if (gone) forget(gone.properties.sessionID, remoteKey);
     const updated = eventSchema.safeParse(event).data;
     if (updated) observe(updated.properties.sessionID, remoteKey, updated.properties.metadata);
   };
   subscribeMachineLeads((news) => {
-    if ('records' in news) for (const record of news.records) observeRecord(record, news.remoteKey);
+    if ('records' in news) void forgetGone(news.remoteKey, new Set(news.records.map((record) => observeRecord(record, news.remoteKey))));
     else for (const event of news.events) observeEvent(event, news.remoteKey);
   });
 
   return {
     observeRecord,
     observeEvent,
-    forget: (sessionId: string) => {
-      askedAt.delete(keyOf(sessionId, null));
-      void clearPushTag(`${LEAD_QUESTION_TAG_PREFIX}${sessionId}`);
-    },
+    forget,
   };
 };
