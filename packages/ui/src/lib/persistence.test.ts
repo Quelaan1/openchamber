@@ -644,6 +644,7 @@ describe('updateDesktopSettings', () => {
       projectSortOrder: 'manual',
       showChatsSection: true,
       showOtherMachines: true,
+      showEmptyWorktrees: true,
       singleProjectId: 'local-project',
     });
     registerSettingsApi(async () => ({}), async () => ({
@@ -653,6 +654,7 @@ describe('updateDesktopSettings', () => {
         sidebarProjectSortOrder: 'recent',
         sidebarShowChatsSection: false,
         sidebarShowOtherMachines: false,
+        sidebarShowEmptyWorktrees: false,
         autoSaveEnabled: true,
         draftStartersCraftGoalAdded: true,
         draftStartersScheduleTaskAdded: true,
@@ -669,6 +671,7 @@ describe('updateDesktopSettings', () => {
       projectSortOrder: state.projectSortOrder,
       showChatsSection: state.showChatsSection,
       showOtherMachines: state.showOtherMachines,
+      showEmptyWorktrees: state.showEmptyWorktrees,
       singleProjectId: state.singleProjectId,
     }).toEqual({
       projectDisplayMode: 'single',
@@ -676,6 +679,7 @@ describe('updateDesktopSettings', () => {
       projectSortOrder: 'recent',
       showChatsSection: false,
       showOtherMachines: false,
+      showEmptyWorktrees: false,
       singleProjectId: 'local-project',
     });
 

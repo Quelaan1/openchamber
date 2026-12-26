@@ -443,6 +443,10 @@
       "scope": "profile",
       "perSurface": true
     },
+    "sidebarShowEmptyWorktrees": {
+      "scope": "profile",
+      "perSurface": true
+    },
     "sidebarWorktreeNameByBranch": {
       "scope": "profile"
     },

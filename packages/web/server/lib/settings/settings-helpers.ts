@@ -110,7 +110,7 @@ type BooleanSettingsKey =
   | 'desktopLanAccessEnabled' | 'desktopKeepAwakeEnabled' | 'desktopMinimizeToTrayEnabled' | 'desktopMacMenuBarEnabled'
   | 'desktopLinuxNativeFrame' | 'messageSearchEnabled'
   | 'sidebarKeepWorkInPlace' | 'sidebarKeepPinnedInPlace' | 'sidebarSplitByComputer' | 'sidebarShowChatsSection' | 'sidebarShowWorkSection'
-  | 'sidebarShowPinnedSection' | 'sidebarDetailedZoneRows' | 'sidebarShowSubagentSessions' | 'sidebarShowOtherMachines' | 'sidebarGroupWorktreeSessions' | 'sidebarWorktreeNameByBranch'
+  | 'sidebarShowPinnedSection' | 'sidebarDetailedZoneRows' | 'sidebarShowSubagentSessions' | 'sidebarShowOtherMachines' | 'sidebarGroupWorktreeSessions' | 'sidebarShowEmptyWorktrees' | 'sidebarWorktreeNameByBranch'
   | 'draftStartersVisible' | 'draftStartersCraftGoalAdded' | 'draftStartersScheduleTaskAdded'
   | 'showReasoningTraces' | 'expandReasoningWhileStreaming'
   | 'codeBlockLineWrap' | 'tableCellWrap' | 'copyMessagesAsPlainText' | 'autoSaveEnabled' | 'fileEditorWrapLines'
@@ -572,7 +572,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     }
     for (const key of [
       'sidebarShowChatsSection', 'sidebarShowWorkSection', 'sidebarShowPinnedSection',
-      'sidebarDetailedZoneRows', 'sidebarShowSubagentSessions', 'sidebarShowOtherMachines', 'sidebarGroupWorktreeSessions',
+      'sidebarDetailedZoneRows', 'sidebarShowSubagentSessions', 'sidebarShowOtherMachines', 'sidebarGroupWorktreeSessions', 'sidebarShowEmptyWorktrees',
     ] as const) {
       if (isBoolean(candidate[key])) result[key] = candidate[key];
     }

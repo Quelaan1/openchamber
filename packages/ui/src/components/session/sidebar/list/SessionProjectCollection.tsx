@@ -41,7 +41,7 @@ import { useChildStoreManager } from '@/sync/sync-context';
 import { useGlobalSyncStore } from '@/sync/global-sync-store';
 import { createSessionOwnershipIndex } from '../sessions/sessionOwnership';
 import { useProjectSessionLists } from '../projects/useProjectSessionLists';
-import { useSessionSidebarSections } from '../projects/useSessionSidebarSections';
+import { useSidebarSections } from './useSidebarSections';
 import { SessionPrefetchProvider } from './useSessionPrefetch';
 import { isPathWithinProject, normalizePath } from '../utils';
 import type { SessionGroup, SessionNode } from '../types';
@@ -364,7 +364,7 @@ const VisibleSessionProjects: React.FC<SessionProjectCollectionProps> = ({ topol
   const { chatGroup, archivedChatGroup, machineChatGroups } = useSidebarChatGroups({
     collection, separateMachines, showSubagentSessions, isVSCode: topology.isVSCode, showInlineArchived: view.showInlineArchived, worktreeMetadata: topology.worktreeMetadata, allWorktreeByPath, sessionOwners: ownership.bySessionId,
   });
-  const { projectSections, flatSectionsForRender } = useSessionSidebarSections({
+  const { projectSections, flatSectionsForRender } = useSidebarSections(ownership.sessionsByScope, {
     normalizedProjects: topology.projects,
     getSessionsForProject,
     getArchivedSessionsForProject,
