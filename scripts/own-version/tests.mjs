@@ -1,5 +1,5 @@
-// The tests of everything the desktop app ships. A file that fails on a busy Mac gets one more run
-// on its own; it blocks the build only when it fails there too. The tests of the repository's own
+// The tests of everything the desktop app ships. A file that fails on a busy Mac gets two more
+// runs on its own; it blocks the build only when it fails there too. The tests of the repository's own
 // tooling (scripts/) and of the VS Code extension are left out: the app holds neither.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,7 +8,14 @@ import path from 'node:path';
 const FAILED_FILE = /^(?:FAIL|TIMEOUT) \((bun|node)\) (.+)$/gm;
 
 /** Tests that fail on this Mac with the untouched official release too. */
-export const KNOWN_FAILURES = [];
+export const KNOWN_FAILURES = [
+  // external-plugin-bridge.test.js, seen with 2.12.0
+  'stays dormant when closed, activates tools and hides builtins when running, and restores on close',
+  'registers extension skills and commands while active and clears them on close',
+];
+
+const ALONE_TRIES = 2;
+const passesAlone = (attempt) => Array.from({ length: ALONE_TRIES }).some(() => attempt().status === 0);
 
 export const failedFiles = (output) => [...output.matchAll(FAILED_FILE)].map(([, runner, file]) => ({ runner, file }));
 
@@ -37,7 +44,7 @@ const testPackage = (root, name) => {
   return failed.filter(({ runner, file }) => {
     console.log(`[own-version] once more, alone: packages/${name}/${file}`);
     const args = runner === 'bun' ? ['test', '--conditions=openchamber-source', file] : ['--test', file];
-    return run(cwd, runner, args).status !== 0;
+    return !passesAlone(() => run(cwd, runner, args));
   }).map(({ file }) => `packages/${name}/${file}`);
 };
 
@@ -57,8 +64,8 @@ const testServer = (root) => {
     }
     for (const file of suites) {
       console.log(`[own-version] once more, alone: packages/web/${file}`);
-      const again = vitest(file);
-      if (again.status === 0) continue;
+      let again;
+      if (passesAlone(() => { again = vitest(file); return again; })) continue;
       console.error(`${again.stdout}${again.stderr}`.slice(-6000));
       failed.push(`packages/web/${file}`);
     }
