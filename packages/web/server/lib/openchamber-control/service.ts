@@ -956,6 +956,7 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
         return await renderPage(input, {
           sessionId: asNonEmptyString(options.contextSessionId), onAccepted: options.onAccepted,
           callId: asNonEmptyString(options.contextCallId),
+          messageId: asNonEmptyString(options.contextMessageId),
           directory: asNonEmptyString(contextDirectory),
           signal: options.signal,
         });
@@ -1117,7 +1118,7 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
       if (action === 'session.list' || action === 'session.archive' || action === 'report.send') return ownSessions.execute(action, input, contextDirectory, options.contextSessionId);
       if (action.startsWith('lead.')) {
         if (!leadActions) throw new OpenChamberControlError('Leads are not available on this server', 503);
-        return leadActions.execute(action, input, asNonEmptyString(options.contextSessionId), options.contextMessageId);
+        return leadActions.execute(action, input, asNonEmptyString(options.contextSessionId), options.contextMessageId, laterPages ?? undefined);
       }
       if (action.startsWith('session.')) {
         const sessionID = asNonEmptyString(input.sessionId);

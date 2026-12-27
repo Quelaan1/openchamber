@@ -281,8 +281,8 @@ describe('lead history', () => {
     const change = (track) => server.actions.execute('lead.digest', { tracks: [track] }, owner);
     try {
       await server.actions.execute('lead.brief', { brief: 'Goal' }, owner);
-      await expect(change({ id: 'bad', title: 'Wrong', line: 'No', sessionId: 'foreign' })).rejects.toMatchObject({ status: 409 });
-      await change({ id: 'api', title: 'API', line: 'Testing', sessionIds: ['child', 'nested'], goal: 'Ship' });
+      await expect(change({ id: 'bad', title: 'Wrong', line: 'No', left: 'Tests', sessionId: 'foreign' })).rejects.toMatchObject({ status: 409 });
+      await change({ id: 'api', title: 'API', line: 'Testing', left: 'Tests', sessionIds: ['child', 'nested'], goal: 'Ship' });
       server.processPayload(status('child', 'busy'), dataDir);
       await vi.advanceTimersByTimeAsync(1000);
       server.processPayload(status('nested', 'busy'), dataDir);

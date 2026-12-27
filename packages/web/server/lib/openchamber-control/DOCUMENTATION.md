@@ -224,6 +224,14 @@ constructor retains its existing `Object.assign` behavior.
   page stays in the chat. A late `drawn` is ignored and answered
   `{ drawn: false }`. HTML, `answerLater` and share calls keep their paths
   (see *Why a page that does not wait still waits for the chat to draw it*).
+  A lead's `answerLater` page is drawn in its Overview, not in Chat. The page
+  keeps the message that showed it (`shownIn`), and
+  `GET /api/openchamber/render/later?sessionId=&callId=` returns its title,
+  field, content and message id, read back from the session; a page saved
+  without `shownIn` is looked up in the session once. The content itself stays
+  in memory only. A lead gets `409` for a page with the title or question of
+  one still open in its session, and for `awaitAnswer`; its result carries
+  `id` and `stillOpen`. `lead.digest` with `{ id, close: true }` withdraws one.
   With `answerLater` (exclusive with `awaitAnswer`, `400` together, and
   needing a call id like a wait) the call returns at once with
   `answerLater: true` and a note that the answer comes later, after

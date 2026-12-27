@@ -20,7 +20,7 @@ import type { ControlErrorDetails } from './error.js';
 
 export interface ControlRoutesOptions {
   controlService: Pick<ReturnType<typeof createOpenChamberControlService>, 'execute' | 'answerPage' | 'secretFields' | 'answerSecret' | 'forgetSavedSecret'>;
-  laterPages?: Pick<ReturnType<typeof createLaterPages>, 'load' | 'snapshot'> | null;
+  laterPages?: Pick<ReturnType<typeof createLaterPages>, 'load' | 'snapshot' | 'source'> | null;
   hubCallerOf?: (req: Request) => Promise<HubCaller | null>;
   hubStandingOf?: (req: Request) => Promise<HubStanding>;
 }
@@ -112,6 +112,8 @@ export const registerOpenChamberControlRoutes = (app: Application, { controlServ
       await laterPages.load();
       const sessionId = asNonEmptyString(req.query.sessionId) ?? undefined;
       if (!sessionId && await hubCallerOf(req)) return res.status(400).json({ error: 'A hub must name the session whose pages it is reading.' });
+      const callId = asNonEmptyString(req.query.callId);
+      if (sessionId && callId) return res.json(await laterPages.source(sessionId, callId));
       return res.json(laterPages.snapshot(sessionId));
     } catch (error) {
       const controlError = asControlError(error, 'Could not read the pages');

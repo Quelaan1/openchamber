@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { parseGuestIconRef } from '@openchamber/sdk';
 import { BRIEF_MAX_LENGTH, briefFill, briefForDisplay, changeStrands, holdsStrandsSection, readBriefDocument, writeBriefDocument } from './brief-document.js';
-import { answeredAfter, applyDigestChanges, DIGEST_SECTIONS, digestForLead, digestPatch, LEAD_BOT_KEYS, LEAD_COLOR_KEYS, LEAD_HEX_COLOR, LEAD_NO_COLOR, openDigest, parseDigestInput, readLead, sectionInputSchema } from './metadata.js';
+import { answeredAfter, applyDigestChanges, DIGEST_SECTIONS, digestForLead, digestPatch, LEAD_BOT_KEYS, LEAD_COLOR_KEYS, LEAD_HEX_COLOR, LEAD_NO_COLOR, openDigest, parseDigestInput, readLead, sectionInputSchema, tracksWithNothingLeft } from './metadata.js';
 import type { AppliedDigest, LeadDigest } from './metadata.js';
 import type { createDirections } from './directions.js';
 import type { MetadataDecider, SessionMetadata } from '../openchamber-sessions/session-metadata-store.js';
@@ -43,11 +43,18 @@ export interface LeadActionDependencies {
   briefs: Pick<LeadBriefStore, 'pathOf' | 'read' | 'write'>;
   handOver: (sessionId: string, leadId: string) => Promise<{ sessionId: string; leadId: string }>;
   createError: (message: string, status: number) => Error;
-  asksInChat?: boolean;
+  asksOnPages?: boolean;
+  tracksSayWhatIsLeft?: boolean;
   now?: () => number;
 }
 
 type LeadActionInput = Pick<ControlInput, 'compact' | 'locale' | 'poolId' | 'key' | 'selectedKey' | 'brief' | 'edits' | 'strands' | 'tracks' | 'questions' | 'news' | 'suggestions' | 'sessionId' | 'leadId' | 'add' | 'remove' | 'at' | 'icon' | 'color' | 'topic' | 'decision' | 'reason' | 'supersedes' | 'directionId' | 'before' | 'messageId' | 'reply' | 'confirm'>;
+
+export interface QuestionPages {
+  load: () => Promise<void>;
+  openQuestions: (sessionId: string) => { id: string; title: string }[];
+  withdraw: (sessionId: string, id: string) => Promise<boolean>;
+}
 
 type DigestWriteOutcome = { applied: AppliedDigest | { error: string } | null };
 type AnswerWriteOutcome = { answered: string[] | null };
@@ -58,6 +65,8 @@ type SavedDigest = {
   questions: string[];
   tracks: string[];
   news: number;
+  openQuestions?: { id: string; title: string }[];
+  stillActive?: { id: string; title: string; line: string }[];
   answeredRemoved?: string[];
   droppedFromSuggestions?: string[];
   note?: string;
@@ -129,7 +138,7 @@ const applyEdits = (body: string, edits: readonly z.infer<typeof editSchema>[]):
   return { body: result };
 };
 
-export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon, briefs, handOver, createError, journal, answerAdmitted, overview, readPool, readTeam, refreshOverview, strategy, directions, changedOverview, changedBrief, asksInChat = false, now = Date.now }: LeadActionDependencies) => {
+export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon, briefs, handOver, createError, journal, answerAdmitted, overview, readPool, readTeam, refreshOverview, strategy, directions, changedOverview, changedBrief, asksOnPages = false, tracksSayWhatIsLeft = false, now = Date.now }: LeadActionDependencies) => {
   const oneBriefWriteAtATime = createKeyedSerializer();
   const requireLead = async (sessionId: string | null) => {
     if (!sessionId) throw createError('Call this from the lead session itself', 400);
@@ -181,28 +190,42 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
     });
   };
 
-  const digest = async (sessionId: string | null, input: LeadActionInput, messageId?: string) => {
+  const digest = async (sessionId: string | null, input: LeadActionInput, messageId?: string, pages?: QuestionPages) => {
     const fields = digestInputSchema.safeParse(input);
     if (!fields.success) throw createError('questions, tracks, news and suggestions are lists. Nothing was saved.', 400);
     const session = await requireLead(sessionId);
     const lead = readLead(session.metadata);
+    await pages?.load();
     if (DIGEST_SECTIONS.every((name) => fields.data[name] === undefined || fields.data[name] === null)) {
       const open = lead ? openDigest(lead) : undefined;
       const reports = journal?.database().all(`SELECT id AS reportId,json_extract(body,'$.sessionId') AS sessionId,
         json_extract(body,'$.machineId') AS machineId,json_extract(body,'$.assignment.id') AS assignmentId,
         json_extract(body,'$.at') AS at FROM lead_facts WHERE owner=? AND json_extract(body,'$.source')='session'
         ORDER BY sequence DESC LIMIT 40`, [session.id]);
-      const result = { sessionId: session.id, empty: !open, digest: open ? digestForLead(open) : null };
+      const asked = pages?.openQuestions(session.id) ?? [];
+      const result = { sessionId: session.id, empty: !open, digest: open ? digestForLead(open) : null, ...(asked.length > 0 && { openQuestions: asked }) };
       return reports?.length ? { ...result, reports } : result;
+    }
+    const parsed = parseDigestInput(fields.data);
+    const onPages = new Set(pages?.openQuestions(session.id).map(({ id }) => id));
+    const withdrawn = 'error' in parsed ? [] : parsed.changes.questions.filter((change) => 'close' in change && onPages.has(change.id)).map(({ id }) => id);
+    if (pages && withdrawn.length > 0 && !('error' in parsed) && parsed.changes.questions.length === withdrawn.length
+      && parsed.changes.tracks.length === 0 && parsed.changes.news.length === 0 && parsed.changes.suggestions === null) {
+      for (const id of withdrawn) await pages.withdraw(session.id, id);
+      return { sessionId: session.id, withdrawn, openQuestions: pages.openQuestions(session.id) };
     }
     if (await briefs.read(session.id) === null) {
       throw createError('This lead has no brief yet. Write the brief with lead.brief first, then send the digest again. Nothing was saved.', 409);
     }
-    const parsed = parseDigestInput(fields.data);
     if ('error' in parsed) throw createError(`${parsed.error}. Nothing was saved.`, 400);
-    if (asksInChat && parsed.changes.questions.some((change) => 'question' in change)) {
-      throw createError('The user answers questions in Chat, not in the Overview. Ask with openchamber_render and answerLater: true: ui with Choice or Button for the options, html when pictures or designs help them decide, with links and your recommendation on the page. lead.digest takes questions only to close them with { id, close: true }. Nothing was saved.', 409);
+    if (asksOnPages && parsed.changes.questions.some((change) => 'question' in change)) {
+      throw createError('Ask with openchamber_render and answerLater: true, and the page opens in the Overview by itself: ui with Choice or Button for the options, html when pictures or designs help them decide, with links and your recommendation on the page. lead.digest takes questions only to close them with { id, close: true }. Nothing was saved.', 409);
     }
+    const nothingLeft = tracksSayWhatIsLeft ? tracksWithNothingLeft(fields.data.tracks) : [];
+    if (nothingLeft.length > 0) {
+      throw createError(`These tasks say nothing about what is left: ${nothingLeft.join(', ')}. If the work is finished, close it: { id, close: true, line, results }. Merged and live is finished; a shared build, release or server update still to come goes in one task of its own. Otherwise send the task again with left: what still has to happen and who or what it waits for. Nothing was saved.`, 409);
+    }
+    parsed.changes.questions = parsed.changes.questions.filter(({ id }) => !withdrawn.includes(id));
     const outcome: DigestWriteOutcome = { applied: null };
     let previous = lead?.digest;
     directions?.validate(session.id, previous, parsed.changes);
@@ -217,6 +240,7 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
     const written = outcome.applied;
     if (written && 'error' in written) throw createError(`${written.error}. Nothing was saved.`, 409);
     if (!changed || !written) throw createError('The user turned this session back into an ordinary one just now. Nothing was saved.', 409);
+    for (const id of withdrawn) await pages?.withdraw(session.id, id);
     directions?.save(session.id, previous, parsed.changes.tracks, written.digest.updatedAt);
     if (parsed.changes.tracks.length) changedOverview?.(session.id);
     if (messageId && lead) {
@@ -225,9 +249,12 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
         if (!known.has(key)) journal.stagePublication(session.id, cardAnchor(messageId, key), lead.at);
       }
     }
+    const touched = new Set(parsed.changes.tracks.map(({ id }) => id));
+    const stillActive = tracksSayWhatIsLeft ? written.digest.tracks.filter(({ id }) => !touched.has(id)).map(({ id, title, line }) => ({ id, title, line })) : [];
     const notes = [
       written.answeredRemoved.length > 0 ? 'The user answered the questions in answeredRemoved, so they left the queue; their answers reached you in a message.' : null,
       written.droppedSuggestions.length > 0 ? 'The user dismissed the suggestions in droppedFromSuggestions before, so they were left out. Do not offer them again.' : null,
+      stillActive.length > 0 ? 'The user still sees the tasks in stillActive as active. Close each one whose work is finished now, in one more call.' : null,
     ].filter(Boolean);
     const saved: SavedDigest = {
       sessionId: session.id,
@@ -236,6 +263,9 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
       tracks: written.digest.tracks.map(({ id }) => id),
       news: written.digest.news.length,
     };
+    const asked = pages?.openQuestions(session.id) ?? [];
+    if (asked.length > 0) saved.openQuestions = asked;
+    if (stillActive.length > 0) saved.stillActive = stillActive;
     if (written.answeredRemoved.length > 0) saved.answeredRemoved = written.answeredRemoved;
     if (written.droppedSuggestions.length > 0) saved.droppedFromSuggestions = written.droppedSuggestions;
     if (notes.length > 0) saved.note = notes.join(' ');
@@ -315,7 +345,7 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
     return { sessionId: session.id, avatar: { icon, color } };
   };
 
-  const execute = async (action: string, input: LeadActionInput, contextSessionId: string | null, anchor?: string) => {
+  const execute = async (action: string, input: LeadActionInput, contextSessionId: string | null, anchor?: string, pages?: QuestionPages) => {
     if (action === 'lead.publish') {
       if (!anchor || !contextSessionId || input.sessionId !== undefined) throw createError('Call lead.publish without a target from the lead itself', 403);
       const session = await requireLead(contextSessionId);
@@ -390,7 +420,7 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
     if (action === 'lead.brief' || action === 'lead.digest') {
       const error = leadFieldError(action, input);
       if (error) throw createError(error, 400);
-      return action === 'lead.brief' ? brief(contextSessionId, input) : digest(contextSessionId, input, anchor);
+      return action === 'lead.brief' ? brief(contextSessionId, input) : digest(contextSessionId, input, anchor, pages);
     }
     throw createError(`Unsupported lead action: ${action}`, 400);
   };

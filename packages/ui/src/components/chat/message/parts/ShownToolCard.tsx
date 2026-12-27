@@ -5,7 +5,7 @@ import { generatedImagePaths, proposedWorkflowRunId, requestedSecret, requestedS
 import { WorkflowRunCard } from '@/components/chat/workflows/WorkflowRunCard';
 import type { ShowToolPopup } from '../types';
 import { GeneratedImages } from './GeneratedImages';
-import { ShownPage } from './HtmlRenderFrame';
+import { ChatPage } from './ChatPage';
 import { SecretForgetCard, SecretRequestCard, SecretRunCard } from './SecretRequestCard';
 
 export function ShownToolCard({ part, onShowPopup }: { part: ToolPart; onShowPopup?: ShowToolPopup }) {
@@ -19,5 +19,5 @@ export function ShownToolCard({ part, onShowPopup }: { part: ToolPart; onShowPop
   if (secret) return <SecretRequestCard part={part} request={secret} />;
   if (secretRun) return <SecretRunCard part={part} run={secretRun} />;
   if (secretForget) return <SecretForgetCard part={part} />;
-  return <ShownPage part={part} onShowPopup={onShowPopup} />;
+  return <ChatPage part={part} onShowPopup={onShowPopup} />;
 }

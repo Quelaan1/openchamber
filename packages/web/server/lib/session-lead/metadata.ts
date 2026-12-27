@@ -308,7 +308,7 @@ const readChanges = <Input extends { id: string }, Change extends { id: string }
   if (!list.success) return { error: invalidListMessage };
   const changes: Change[] = [];
   for (const input of list.data) {
-    const id = invalidId(input.id);
+    const id = 'close' in input ? null : invalidId(input.id);
     if (id) return { error: id };
     if (changes.some((change) => change.id === input.id)) return { error: `The id ${input.id} is named twice in one call` };
     const change = read(input);
@@ -324,6 +324,14 @@ export interface DigestChanges {
   news: string[];
   suggestions: string[] | null;
 }
+
+const NOTHING_LEFT = /^(?:(?:none|nothing|no|n\/?a|nil|done|completed?|finished)\b(?: (?:is )?(?:left|more|open|remains?|remaining|further))?|)\W*$/i;
+const leftSchema = z.object({ id: z.string(), close: z.unknown().optional(), left: optionalText });
+
+export const tracksWithNothingLeft = (tracks: SectionInput): string[] => (listOf(tracks) ?? []).flatMap((item) => {
+  const track = leftSchema.safeParse(item).data;
+  return track && track.close === undefined && NOTHING_LEFT.test(cleanLine(track.left)) ? [track.id] : [];
+});
 
 export const parseDigestInput = (input: DigestInput): { changes: DigestChanges } | { error: string } => {
   const questions = readChanges(input.questions, questionInputSchema, readQuestion, 'questions is a list of { id, title, about, question, options: [{ label, effect }], recommended, sessionId } or { id, close: true }');
