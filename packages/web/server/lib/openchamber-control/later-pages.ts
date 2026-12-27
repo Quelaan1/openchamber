@@ -8,6 +8,8 @@ import { createHubSubscription } from '../event-stream/hub-subscription.js';
 import { formatSyntheticConflictWarning, sendSyntheticWithConflictRecovery } from '../opencode/synthetic-conflict.js';
 import { OpenChamberControlError, controlErrorFields } from './error.js';
 import { readPageAnswer } from './render-page.js';
+import { asksPatch } from '../session-lead/metadata.js';
+import type { MetadataDecider } from '../openchamber-sessions/session-metadata-store.js';
 import type { PrWatchEventHub } from '../pr-watch/runtime.js';
 import type { DispatchResultsOptions } from '../dispatch-results/runtime.js';
 import type { ControlErrorFields } from './error.js';
@@ -69,6 +71,8 @@ export interface LaterPagesOptions {
   getOpenCodeAuthHeaders: DispatchResultsOptions['getOpenCodeAuthHeaders'];
   broadcastUiEvent?: ((event: { type: 'openchamber:render-later.updated'; properties: { revision: number; sessionID: string; pages: ReturnType<typeof toPublicPage>[] } }) => void) | null;
   readArchiveState?: (sessionId: string, options: { signal: AbortSignal }) => Promise<'active' | 'archived' | 'unknown'>;
+  /** Keeps a lead's open pages in its metadata, where the waiting marks and the question notice read them. */
+  updateMetadata?: ((sessionId: string, decide: MetadataDecider, options: { directory?: string | undefined }) => Promise<unknown>) | null;
   archiveReadTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -140,6 +144,7 @@ export function createLaterPages({
   getOpenCodeAuthHeaders,
   broadcastUiEvent = null,
   readArchiveState = async () => 'active',
+  updateMetadata = null,
   archiveReadTimeoutMs = FETCH_TIMEOUT_MS,
   fetchImpl = fetch,
   now = Date.now,
@@ -222,6 +227,22 @@ export function createLaterPages({
     }
   };
 
+  const recordAsks = async (sessionId: string) => {
+    const directory = pagesOf(sessionId).at(-1)?.directory ?? undefined;
+    // Read inside, so that of two writes at once the later one still stores what is open now.
+    await updateMetadata?.(sessionId, (metadata) => asksPatch(metadata, pagesOf(sessionId)
+      .filter((page) => !page.answer)
+      .map(({ callId, title, openedAt }) => ({ id: callId, title: title || 'Page', at: openedAt }))), { directory })
+      .catch((error) => warn('[render.page] failed to mark the open question on its session:', controlErrorFields(error)?.message ?? error));
+  };
+  // Catches up on what a stop between the two writes left behind.
+  const recordAllAsks = async () => {
+    for (const sessionId of new Set(Array.from(pages.values(), (page) => page.sessionId))) {
+      if (stopped) return;
+      await recordAsks(sessionId);
+    }
+  };
+
   const mutate = (apply: () => (() => void) | null, sessionIds: string[]) => {
     const run = writePromise.then(async () => {
       await load();
@@ -268,6 +289,7 @@ export function createLaterPages({
       if (error instanceof OpenChamberControlError) throw error;
       throw new OpenChamberControlError(`OpenChamber could not save the page, so it cannot take a later answer: ${controlErrorFields(error)?.message ?? error}`, 500);
     }
+    void recordAsks(sessionId);
   };
 
   const answer = async (input: Parameters<typeof readPageAnswer>[0]) => {
@@ -292,6 +314,7 @@ export function createLaterPages({
       throw new OpenChamberControlError(`OpenChamber could not save the answer, so the page stays open: ${controlErrorFields(error)?.message ?? error}`, 500);
     }
     if (!changed) throw new OpenChamberControlError('This page is no longer waiting for an answer', 404);
+    void recordAsks(sessionId);
     arm(key, 0);
     return { answered: given.answered };
   };
@@ -441,7 +464,7 @@ export function createLaterPages({
         deliverPending();
       },
     });
-    void load().then(deliverPending).catch((error) => warn('[render.page] failed to load later pages:', controlErrorFields(error)?.message ?? error));
+    void load().then(() => { deliverPending(); return recordAllAsks(); }).catch((error) => warn('[render.page] failed to load later pages:', controlErrorFields(error)?.message ?? error));
     return unsubscribe;
   };
 

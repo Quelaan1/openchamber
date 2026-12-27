@@ -73,6 +73,7 @@ const leadSchema = z.object({
       digest: digestSchema.optional().catch(undefined),
       dismissed: z.array(z.string()).optional().catch(undefined),
       answered: z.array(z.string()).optional().catch(undefined),
+      asks: z.array(z.object({ title: z.string() })).optional().catch(undefined),
       avatar: z.object({ icon: z.string(), color: z.string().optional().catch(undefined) }).optional().catch(undefined),
     }),
   }),
@@ -166,9 +167,9 @@ export const getLeadDigest = (session: Pick<Session, 'metadata' | 'parentID'> | 
 };
 
 export const openLeadQuestionTitles = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): string[] => {
-  const questions = getLeadDigest(session)?.questions ?? [];
-  if (questions.length === 0 || session?.time.archived !== undefined) return [];
-  return questions.map(({ title, question }) => title.trim() || question.trim());
+  if (session?.time.archived !== undefined) return [];
+  const cards = (getLeadDigest(session)?.questions ?? []).map(({ title, question }) => title.trim() || question.trim());
+  return [...cards, ...(readSessionLead(session)?.asks ?? []).map(({ title }) => title.trim())];
 };
 
 export const hasOpenLeadQuestion = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): boolean => (

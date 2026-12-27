@@ -126,9 +126,9 @@ const SHOW_PAGE_GUIDANCE = 'openchamber_render: one inline HTML page per answer 
 export const RENDER_PAGE_GUIDANCE = SHOW_PAGE_GUIDANCE
   + ' Visual design choices: html with awaitAnswer. For any nonblocking choice use answerLater instead and continue; answers arrive as messages.';
 
-export const LEAD_ASKING_GUIDANCE = 'Asking the user: a decision goes on a lead.digest question card, never in a block of your reply or the question tool.'
-  + ' When the answer needs what a card cannot hold, such as a visual comparison or typed fields, use openchamber_render with answerLater:'
-  + ' the call returns at once, so reports keep reaching you while the page is open.';
+export const LEAD_ASKING_GUIDANCE = 'Asking the user: every decision goes on a page in Chat, openchamber_render with answerLater, never on a lead.digest question card, in a block of your reply or in the question tool.'
+  + ' ui for choices and typed fields, html for a visual comparison, pictures and designs.'
+  + ' The call returns at once, so reports keep reaching you while the page is open.';
 
 const LEAD_UI_BLOCKS_GUIDANCE = UI_BLOCKS_GUIDANCE.replace(UI_BLOCKS_ASKING_GUIDANCE, () => LEAD_ASKING_GUIDANCE);
 

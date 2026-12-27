@@ -160,6 +160,12 @@ describe('a lead with an open question', () => {
     expect(hasOpenLeadQuestion(asking(['relay@3']))).toBe(true);
   });
 
+  test('counts a page open in the chat, also without a digest', () => {
+    const asks = session({ openchamber: { lead: { at: 1, asks: [{ id: 'call_1', title: 'Which look?', at: 5 }] } } });
+    expect(openLeadQuestionTitles(asks)).toEqual(['Which look?']);
+    expect(hasOpenLeadQuestion({ ...asks, time: { created: 1, updated: 1, archived: 2 } })).toBe(false);
+  });
+
   test('leaves out archived leads, subsessions, ordinary sessions and leads with only news', () => {
     expect(hasOpenLeadQuestion({ ...asking(), time: { created: 1, updated: 1, archived: 2 } })).toBe(false);
     expect(hasOpenLeadQuestion({ ...asking(), parentID: 'ses_parent' })).toBe(false);

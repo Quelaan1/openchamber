@@ -43,6 +43,8 @@ export interface LeadActionDependencies {
   briefs: Pick<LeadBriefStore, 'pathOf' | 'read' | 'write'>;
   handOver: (sessionId: string, leadId: string) => Promise<{ sessionId: string; leadId: string }>;
   createError: (message: string, status: number) => Error;
+  /** Questions go on pages in Chat, so the digest takes none. Closing an old one still works. */
+  asksInChat?: boolean;
   now?: () => number;
 }
 
@@ -128,7 +130,7 @@ const applyEdits = (body: string, edits: readonly z.infer<typeof editSchema>[]):
   return { body: result };
 };
 
-export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon, briefs, handOver, createError, journal, answerAdmitted, overview, readPool, readTeam, refreshOverview, strategy, directions, changedOverview, changedBrief, now = Date.now }: LeadActionDependencies) => {
+export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon, briefs, handOver, createError, journal, answerAdmitted, overview, readPool, readTeam, refreshOverview, strategy, directions, changedOverview, changedBrief, asksInChat = false, now = Date.now }: LeadActionDependencies) => {
   const oneBriefWriteAtATime = createKeyedSerializer();
   const requireLead = async (sessionId: string | null) => {
     if (!sessionId) throw createError('Call this from the lead session itself', 400);
@@ -199,6 +201,9 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
     }
     const parsed = parseDigestInput(fields.data);
     if ('error' in parsed) throw createError(`${parsed.error}. Nothing was saved.`, 400);
+    if (asksInChat && parsed.changes.questions.some((change) => 'question' in change)) {
+      throw createError('The user answers questions in Chat, not in the Overview. Ask with openchamber_render and answerLater: true: ui with Choice or Button for the options, html when pictures or designs help them decide, with links and your recommendation on the page. lead.digest takes questions only to close them with { id, close: true }. Nothing was saved.', 409);
+    }
     const outcome: DigestWriteOutcome = { applied: null };
     let previous = lead?.digest;
     directions?.validate(session.id, previous, parsed.changes);

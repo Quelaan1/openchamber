@@ -118,12 +118,17 @@ export const leadMarkSchema = z.object({
   at: z.number().finite(),
 });
 
+/** A question open on a page in the lead's chat, shown with `answerLater`. */
+const askSchema = z.object({ id: z.string(), title: z.string(), at: z.number().finite() });
+export type LeadAsk = z.infer<typeof askSchema>;
+
 const leadSchema = leadMarkSchema.extend({
   digest: digestSchema.optional().catch(undefined),
   dismissed: z.array(z.string()).catch([]).optional(),
   answered: z.array(z.string()).catch([]).optional(),
   told: z.array(z.string()).catch([]).optional(),
   toldBy: z.string().optional().catch(undefined),
+  asks: z.array(askSchema).optional().catch(undefined),
   avatar: z.object({ icon: z.string(), color: z.string().optional().catch(undefined) }).optional().catch(undefined),
 });
 
@@ -158,7 +163,8 @@ export const openDigest = (lead: Pick<Lead, 'digest' | 'answered'>): LeadDigest 
 
 export const openQuestions = (metadata: SessionMetadata | null | undefined) => {
   const lead = readLead(metadata);
-  const questions = lead ? openDigest(lead)?.questions ?? [] : [];
+  const asks = (lead?.asks ?? []).map((ask) => ({ ...ask, question: '' }));
+  const questions: Pick<LeadQuestion, 'id' | 'at' | 'title' | 'question'>[] = [...lead ? openDigest(lead)?.questions ?? [] : [], ...asks];
   const told = new Set(lead?.told ?? []);
   return { questions, untold: questions.map(answeredKey).filter((key) => !told.has(key)) };
 };
@@ -168,7 +174,13 @@ export const toldPatch = (metadata: SessionMetadata | null | undefined, toldBy: 
   const { untold } = openQuestions(metadata);
   if (untold.length === 0) return null;
   const known = new Set([...lead?.told ?? [], ...untold]);
-  return { openchamber: { lead: { told: (lead?.digest?.questions ?? []).map(answeredKey).filter((key) => known.has(key)), toldBy } } };
+  return { openchamber: { lead: { told: [...lead?.digest?.questions ?? [], ...lead?.asks ?? []].map(answeredKey).filter((key) => known.has(key)), toldBy } } };
+};
+
+export const asksPatch = (metadata: SessionMetadata | null | undefined, asks: LeadAsk[]) => {
+  const lead = readLead(metadata);
+  if (!lead || (lead.asks ?? []).map(answeredKey).join('\n') === asks.map(answeredKey).join('\n')) return null;
+  return { openchamber: { lead: { asks } } };
 };
 
 const jsonListSchema = z.string().transform((text, context) => {

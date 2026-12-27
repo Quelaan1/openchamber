@@ -1232,6 +1232,7 @@ const extensionWaitsRuntime = createExtensionWaitsRuntime({
   insideSpace: Boolean(process.env.OPENCHAMBER_SPACE_IDLE_STOP_FILE),
 });
 const laterPagesRuntime = createLaterPages({
+  updateMetadata: updateSessionMetadataWith,
   dataDir: OPENCHAMBER_DATA_DIR,
   buildOpenCodeUrl,
   getOpenCodeAuthHeaders,

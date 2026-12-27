@@ -97,7 +97,7 @@ describe('lead digest input', () => {
 });
 
 describe('lead actions', () => {
-  const setup = async (metadata = LEAD, stored = metadata, hasAvailableIcon = async () => false) => {
+  const setup = async (metadata = LEAD, stored = metadata, hasAvailableIcon = async () => false, asksInChat = false) => {
     const briefs = createLeadBriefStore({ dataDir: await dataDir() });
     const writes = [];
     const state = { stored };
@@ -117,6 +117,7 @@ describe('lead actions', () => {
       briefs,
       handOver,
       createError,
+      asksInChat,
       now: () => 42,
     });
     return { actions, briefs, updateMetadata, handOver, writes, state };
@@ -295,6 +296,18 @@ describe('lead actions', () => {
     await actions.execute('lead.digest', { tracks: [{ ...track, squadIds: ['squad_1'] }] }, 'ses_lead');
     expect(digestOf(state).tracks).toEqual([{ ...track, poolIds: ['pool_1'] }]);
     expect((await actions.execute('lead.digest', {}, 'ses_lead')).digest.tracks).toEqual([{ ...track, squadIds: ['squad_1'] }]);
+  });
+
+  it('takes no question when the user answers in Chat, but closes old ones and takes tracks and news', async () => {
+    const stored = { openchamber: { lead: { at: 1, digest: { questions: [{ ...question('old'), at: 5 }], tracks: [], news: [], suggestions: [], updatedAt: 5 } } } };
+    const { actions, briefs, state } = await setup(stored, stored, undefined, true);
+    await briefs.write('ses_lead', '# Goal\n');
+    for (const questions of [[question('relay')], JSON.stringify([question('relay')])]) {
+      await expect(actions.execute('lead.digest', { questions, news: ['Landed'] }, 'ses_lead')).rejects.toMatchObject({ status: 409, message: expect.stringContaining('answerLater') });
+    }
+    expect(state.stored).toBe(stored);
+    await actions.execute('lead.digest', { questions: [{ id: 'old', close: true }], tracks: [{ id: 'ci', title: 'CI', line: 'Green' }], news: ['Landed'] }, 'ses_lead');
+    expect(digestOf(state)).toMatchObject({ questions: [], tracks: [{ id: 'ci' }], news: [{ text: 'Landed' }] });
   });
 
   it('keeps the time a question was first asked when it is replaced', async () => {

@@ -56,7 +56,7 @@ const manualTimers = () => {
 
 const response = (status) => ({ ok: status >= 200 && status < 300, status, body: null });
 
-const createPages = (dataDir, { statuses = [], otherwise = 200, broadcastUiEvent = vi.fn(), readArchiveState, archiveReadTimeoutMs, warn = () => {} } = {}) => {
+const createPages = (dataDir, { statuses = [], otherwise = 200, broadcastUiEvent = vi.fn(), readArchiveState, updateMetadata, archiveReadTimeoutMs, warn = () => {} } = {}) => {
   const { timers, run, delays, delivered } = manualTimers();
   const posts = [];
   const fetchImpl = vi.fn(async (url, init) => {
@@ -72,6 +72,7 @@ const createPages = (dataDir, { statuses = [], otherwise = 200, broadcastUiEvent
       if (event.properties.pages.every((page) => page.status !== 'open' && !page.undelivered)) delivered();
     },
     readArchiveState,
+    updateMetadata,
     archiveReadTimeoutMs,
     fetchImpl,
     timers,
@@ -123,6 +124,22 @@ describe('later pages', () => {
     await expect(pages.answer({ sessionId: 'ses_1', callId: 'call_9', declined: true })).rejects.toMatchObject({ statusCode: 404 });
     await run();
     expect(posts).toHaveLength(1);
+  });
+
+  it('marks a lead as asking while its page is open, and no other session', async () => {
+    const stored = { ses_1: { openchamber: { lead: { at: 1 } } }, ses_2: {} };
+    const updateMetadata = vi.fn(async (sessionId, decide) => {
+      const patch = decide(stored[sessionId]);
+      if (patch) stored[sessionId].openchamber.lead.asks = patch.openchamber.lead.asks;
+    });
+    const { pages } = createPages(await tempDir(), { updateMetadata });
+    await pages.open(open);
+    await pages.open({ ...open, sessionId: 'ses_2' });
+    await vi.waitFor(() => expect(updateMetadata).toHaveBeenCalledTimes(2));
+    expect(stored.ses_1.openchamber.lead.asks).toEqual([{ id: 'call_1', title: 'Pick a layout', at: expect.any(Number) }]);
+    expect(stored.ses_2).toEqual({});
+    await pages.answer({ sessionId: 'ses_1', callId: 'call_1', summary: 'B' });
+    await vi.waitFor(() => expect(stored.ses_1.openchamber.lead.asks).toEqual([]));
   });
 
   it('keeps an open page answerable across a restart', async () => {
