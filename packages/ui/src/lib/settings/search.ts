@@ -1015,6 +1015,13 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['markdown', 'prompt', 'template'],
   },
   {
+    id: 'quick-messages.list',
+    page: 'quick-messages',
+    titleKey: 'settings.page.quickMessages.title',
+    descriptionKey: 'settings.quickMessages.description',
+    keywords: ['quick message', 'template', 'templates', 'one click', 'send', 'saved message', 'composer'],
+  },
+  {
     id: 'providers.connect',
     page: 'providers',
     titleKey: 'settings.providers.page.connect.title',

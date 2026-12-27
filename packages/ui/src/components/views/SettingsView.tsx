@@ -47,6 +47,7 @@ import { UsagePage } from '@/components/sections/usage/UsagePage';
 import { MagicPromptsSidebar } from '@/components/sections/magic-prompts/MagicPromptsSidebar';
 import { MagicPromptsPage } from '@/components/sections/magic-prompts/MagicPromptsPage';
 import { SnippetsSidebar } from '@/components/sections/snippets/SnippetsSidebar';
+import { QuickMessagesPage } from '@/components/sections/quick-messages/QuickMessagesPage';
 import { SnippetsPage } from '@/components/sections/snippets/SnippetsPage';
 import { GitPage } from '@/components/sections/git-identities/GitPage';
 import { IntegrationsPage } from '@/components/sections/integrations/IntegrationsPage';
@@ -130,6 +131,7 @@ const pageOrder: SettingsPageSlug[] = [
   'plugins',
   'magic-prompts',
   'snippets',
+  'quick-messages',
   'skills.installed',
   'skills.catalog',
 ];
@@ -573,6 +575,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
         return <MagicPromptsPage />;
       case 'snippets':
         return <SnippetsPage />;
+      case 'quick-messages':
+        return <QuickMessagesPage />;
       case 'git':
         return <GitPage />;
       case 'integrations':

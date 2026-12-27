@@ -14,6 +14,7 @@ import { sshHostSchema } from '../spaces/places/ssh-host.js';
 import { customProviderIconsSchema, customProviderLogosSchema, sanitizeCustomProviderIcons, sanitizeCustomProviderLogos } from './provider-appearance-settings.js';
 export { customProviderIcon } from './provider-appearance-settings.js';
 import { sanitizeChatActivitySettings } from './settings-chat-activity.js';
+import { sanitizeQuickMessages } from './settings-quick-messages.js';
 import { sanitizeSelectionQuickReplies } from './settings-selection-quick-replies.js';
 import { sanitizeOutboundProxySettings } from './settings-outbound-proxy.js';
 import { sanitizeDictationSettings } from './settings-dictation.js';
@@ -197,6 +198,7 @@ export type SanitizedSettings = Partial<Record<BooleanSettingsKey, boolean>>
     sidebarPinLists?: { id: string; name: string }[];
     draftStarters?: { type: 'command' | 'skill'; name: string }[];
     selectionQuickReplies?: { icon: string; prompt: string }[];
+    quickMessages?: { id: string; name: string; text: string; projectId?: string }[];
     fileTreeSide?: 'left' | 'right';
     notificationMode?: 'always' | 'hidden-only';
     notificationTemplates?: object;
@@ -604,6 +606,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
       result.draftStartersScheduleTaskAdded = candidate.draftStartersScheduleTaskAdded;
     }
     sanitizeSelectionQuickReplies(candidate, result);
+    sanitizeQuickMessages(candidate, result);
 
     if (isString(candidate.uiFont) && candidate.uiFont.length > 0) {
       result.uiFont = candidate.uiFont;
