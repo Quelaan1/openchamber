@@ -150,6 +150,7 @@ import { createWatchServer } from './lib/watch/server.js';
 import { createPrWatchRuntime } from './lib/pr-watch/runtime.js';
 import { createExtensionWaitsRuntime } from './lib/extension-waits/runtime.js';
 import { createLaterPages } from './lib/openchamber-control/later-pages.js';
+import { createSessionAsks } from './lib/session-asks/runtime.js';
 import { createMergeFollowRuntime } from './lib/github/merge-follow.js';
 import { createWorkflowAgentSessions } from './lib/workflows/agent-session.js';
 import { createWorkflowServices } from './lib/workflows/services.js';
@@ -1239,6 +1240,11 @@ const laterPagesRuntime = createLaterPages({
   broadcastUiEvent: broadcastOpenChamberUiEvent,
   readArchiveState: (sessionID, options) => openChamberSessionService.sessionArchive.archiveState(sessionID, options),
 });
+const sessionAsks = createSessionAsks({
+  client: openCodeSessionClient,
+  updateMetadata: updateSessionMetadataWith,
+  listRootSessions: sessionIndexRuntime.listRootSessions,
+});
 const mergeFollowRuntime = createMergeFollowRuntime({
   dataDir: OPENCHAMBER_DATA_DIR,
   notify: (notification) => notificationTriggerRuntime.notifyPullRequest(notification),
@@ -2114,7 +2120,7 @@ const { gracefulShutdown, trackServerConnections } = createGracefulShutdownRunti
   autoReviewRuntime,
   prWatchRuntime,
   extensionWaitsRuntime,
-  laterPagesRuntime, sessionLead,
+  laterPagesRuntime, sessionAsks, sessionLead,
   messageQueueRuntime,
   mergeFollowRuntime,
   dispatchResultsRuntime,
@@ -2727,6 +2733,7 @@ async function main(options: WebUiServerOptions = {}) {
   });
   for (const runtime of [autoReviewRuntime, messageQueueRuntime, dispatchResultsRuntime]) runtime.start();
   for (const runtime of [prWatchRuntime, extensionWaitsRuntime, laterPagesRuntime]) runtime.start(globalMessageStreamHub);
+  sessionAsks.start(globalMessageStreamHub);
   void workflowRuntime.start();
   void extensionServiceLifetime.reconcile();
 

@@ -18,7 +18,7 @@ import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useMinuteTickerNow } from '@/hooks/useDurationTicker';
 import { getCurrentIntlLocale, useI18n, type I18nKey } from '@/lib/i18n';
-import { openLeadQuestionTitles } from '@/lib/sessionLead';
+import { openQuestionTitles } from '@/lib/sessionLead';
 import type { Session } from '@/lib/opencode/model';
 import {
   isNothingLost,
@@ -485,7 +485,7 @@ export function OverviewPage({ layout, onLeave }: { layout: Layout; onLeave: () 
       const reason = area ? 'question' : row.reason;
       const asks = reason === 'permission' || reason === 'question';
       const ask: OverviewAsk | undefined = area ? { kind: 'form', request: area.form } : asks ? data.asks.get(row.session.id) : undefined;
-      const sub = ask ? askedOf(ask) : reason === 'question' ? openLeadQuestionTitles(row.session)[0] ?? null : reason === 'finished' || reason === 'waitingOnYou' ? recapOf(row.session) : null;
+      const sub = ask ? askedOf(ask) : reason === 'question' ? openQuestionTitles(row.session)[0] ?? null : reason === 'finished' || reason === 'waitingOnYou' ? recapOf(row.session) : null;
       const dismissible = guessedWaits.includes(row);
       const answerable = ask?.kind === 'form' && answerableFields(ask.request) ? ask.request : null;
       return {

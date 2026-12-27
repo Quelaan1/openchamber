@@ -1,7 +1,7 @@
 import React from 'react';
 import { useSessionTurnActivityDetails } from '@/sync/global-session-status';
 import { getBtwSessionID } from '@/lib/sessionBtwMetadata';
-import { hasOpenLeadQuestion } from '@/lib/sessionLead';
+import { hasOpenQuestion } from '@/lib/sessionLead';
 import { useSessionBlockingRequests } from '@/sync/sync-context';
 import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
 import { useHasSessionTurnDuration } from '@/sync/session-turn-duration';
@@ -47,7 +47,7 @@ export function useSessionRowLiveState({
     hasPermission: hasPendingPermission,
     hasForm: hasBlockingForm,
   } = useSessionBlockingRequests(blockingBadgeSessionScopes);
-  const hasPendingForm = hasBlockingForm || hasOpenLeadQuestion(session);
+  const hasPendingForm = hasBlockingForm || hasOpenQuestion(session);
   const needsAttention = useSessionUnread(session.id);
   const markedUnread = useSessionMarkedUnread(session.id);
   const isFailed = !isSessionActionPending && !isStreaming && session.outcome === 'failed';

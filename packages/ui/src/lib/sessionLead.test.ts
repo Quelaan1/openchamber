@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Metadata, Session } from '@/lib/opencode/model';
 
 import { derivedLeadAvatar } from './leadAvatar';
-import { getLeadAvatar, getLeadDigest, hasOpenLeadQuestion, isLeadSession, leadReplySchema, leadReplyText, openLeadQuestionTitles, readSessionReport, withDismissedSuggestions, withLeadAvatar, withSessionLead } from './sessionLead';
+import { getLeadAvatar, getLeadDigest, hasOpenQuestion, isLeadSession, leadReplySchema, leadReplyText, openQuestionTitles, readSessionReport, withDismissedSuggestions, withLeadAvatar, withSessionLead } from './sessionLead';
 
 const lead = (digest: Metadata, dismissed: string[] = [], answered?: string[]): Metadata => {
   const stored: Metadata = { at: 1, digest, dismissed };
@@ -153,24 +153,25 @@ describe('a lead with an open question', () => {
   const asking = (answered?: string[]) => session(lead({ questions: [question('relay')], updatedAt: 10 }, [], answered));
 
   test('counts until that asking of the question is answered, and again once it is asked anew', () => {
-    expect(hasOpenLeadQuestion(asking())).toBe(true);
-    expect(openLeadQuestionTitles(asking())).toHaveLength(1);
-    expect(hasOpenLeadQuestion(asking(['relay@7']))).toBe(false);
-    expect(openLeadQuestionTitles(asking(['relay@7']))).toEqual([]);
-    expect(hasOpenLeadQuestion(asking(['relay@3']))).toBe(true);
+    expect(hasOpenQuestion(asking())).toBe(true);
+    expect(openQuestionTitles(asking())).toHaveLength(1);
+    expect(hasOpenQuestion(asking(['relay@7']))).toBe(false);
+    expect(openQuestionTitles(asking(['relay@7']))).toEqual([]);
+    expect(hasOpenQuestion(asking(['relay@3']))).toBe(true);
   });
 
-  test('counts a page open in the chat, also without a digest', () => {
-    const asks = session({ openchamber: { lead: { at: 1, asks: [{ id: 'call_1', title: 'Which look?', at: 5 }] } } });
-    expect(openLeadQuestionTitles(asks)).toEqual(['Which look?']);
-    expect(hasOpenLeadQuestion({ ...asks, time: { created: 1, updated: 1, archived: 2 } })).toBe(false);
+  test('counts a page and reply buttons open in the chat, also of a session that is no lead', () => {
+    const asks = session({ openchamber: { asks: { pages: [{ id: 'call_1', title: 'Which look?', at: 5 }], replies: [{ id: 'msg_1:a', title: 'Which size?', at: 6 }] } } });
+    expect(openQuestionTitles(asks)).toEqual(['Which look?', 'Which size?']);
+    expect(hasOpenQuestion({ ...asks, parentID: 'ses_parent' })).toBe(false);
+    expect(hasOpenQuestion({ ...asks, time: { created: 1, updated: 1, archived: 2 } })).toBe(false);
   });
 
   test('leaves out archived leads, subsessions, ordinary sessions and leads with only news', () => {
-    expect(hasOpenLeadQuestion({ ...asking(), time: { created: 1, updated: 1, archived: 2 } })).toBe(false);
-    expect(hasOpenLeadQuestion({ ...asking(), parentID: 'ses_parent' })).toBe(false);
-    expect(hasOpenLeadQuestion(session({}))).toBe(false);
-    expect(hasOpenLeadQuestion(session(lead({ news: ['Merged'], updatedAt: 10 })))).toBe(false);
-    expect(hasOpenLeadQuestion(null)).toBe(false);
+    expect(hasOpenQuestion({ ...asking(), time: { created: 1, updated: 1, archived: 2 } })).toBe(false);
+    expect(hasOpenQuestion({ ...asking(), parentID: 'ses_parent' })).toBe(false);
+    expect(hasOpenQuestion(session({}))).toBe(false);
+    expect(hasOpenQuestion(session(lead({ news: ['Merged'], updatedAt: 10 })))).toBe(false);
+    expect(hasOpenQuestion(null)).toBe(false);
   });
 });

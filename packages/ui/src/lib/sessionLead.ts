@@ -73,11 +73,13 @@ const leadSchema = z.object({
       digest: digestSchema.optional().catch(undefined),
       dismissed: z.array(z.string()).optional().catch(undefined),
       answered: z.array(z.string()).optional().catch(undefined),
-      asks: z.array(z.object({ title: z.string() })).optional().catch(undefined),
       avatar: z.object({ icon: z.string(), color: z.string().optional().catch(undefined) }).optional().catch(undefined),
     }),
   }),
 });
+
+const askTitlesSchema = z.array(z.object({ title: z.string() })).catch([]).optional();
+const asksSchema = z.object({ openchamber: z.object({ asks: z.object({ pages: askTitlesSchema, replies: askTitlesSchema }) }) });
 
 const DISMISSED_LIMIT = 20;
 
@@ -166,14 +168,15 @@ export const getLeadDigest = (session: Pick<Session, 'metadata' | 'parentID'> | 
   return visible;
 };
 
-export const openLeadQuestionTitles = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): string[] => {
+export const openQuestionTitles = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): string[] => {
   const cards = (getLeadDigest(session)?.questions ?? []).map(({ title, question }) => title.trim() || question.trim());
-  const titles = [...cards, ...(readSessionLead(session)?.asks ?? []).map(({ title }) => title.trim())];
+  const asks = session?.parentID ? undefined : parseMetadata(asksSchema, session?.metadata).data?.openchamber.asks;
+  const titles = [...cards, ...[...asks?.pages ?? [], ...asks?.replies ?? []].map(({ title }) => title.trim())];
   return titles.length === 0 || session?.time.archived !== undefined ? [] : titles;
 };
 
-export const hasOpenLeadQuestion = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): boolean => (
-  openLeadQuestionTitles(session).length > 0
+export const hasOpenQuestion = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): boolean => (
+  openQuestionTitles(session).length > 0
 );
 
 const storedLead = (metadata: Metadata) => {

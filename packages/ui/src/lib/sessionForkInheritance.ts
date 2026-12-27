@@ -22,6 +22,7 @@ export function withoutSourceOwnedLinks(metadata: Metadata): Metadata {
   delete next.movedTo;
   delete next.chosenByAuto;
   delete next.turnSigns;
+  delete next.asks;
   if (next.kind === 'btw') {
     delete next.kind;
     delete next.originalSessionID;

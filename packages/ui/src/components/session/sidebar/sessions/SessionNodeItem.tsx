@@ -10,7 +10,7 @@ import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { isSessionPinned } from '@/lib/sessionPins';
-import { getLeadAvatar, hasOpenLeadQuestion, openLeadQuestionTitles } from '@/lib/sessionLead';
+import { getLeadAvatar, hasOpenQuestion, openQuestionTitles } from '@/lib/sessionLead';
 import { getSessionGoal } from '@/lib/sessionGoalMetadata';
 import { getCurrentSessionAssist } from '@/lib/sessionAssistMetadata';
 import { openGuestSurface } from '@/lib/guests/open-surface';
@@ -241,7 +241,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
       ? timelineBadgeSessionScopes.flatMap(({ directory, sessionIDs }) => sessionIDs.map((sessionID) => ({ sessionID, directory })))
       : selectBlockingBadgeSessions(node, isExpanded, sessionDirectory, showSubagentSessions);
     const target = findBlockingRequestTarget(badgeSessions, kind);
-    if (!target && !(kind === 'form' && hasOpenLeadQuestion(session))) return;
+    if (!target && !(kind === 'form' && hasOpenQuestion(session))) return;
     holdSessionRowPosition(badge);
     if (target) openBlockingRequestTarget(target, handleSessionSelect);
     else handleSessionSelect(session.id, sessionDirectory);
@@ -466,7 +466,7 @@ function SessionNodeItemComponent(props: SessionNodeItemProps): React.ReactNode 
                     refLines={refLines}
                     trackerDirectory={trackerDirectory}
                     guestMarks={guestMarks}
-                    leadQuestions={openLeadQuestionTitles(session)}
+                    leadQuestions={openQuestionTitles(session)}
                     recap={currentRecap}
                   />
                 </TooltipContent>

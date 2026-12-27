@@ -6,4 +6,5 @@
 - **Sidebar:** Turn off "Show empty worktrees" in the display menu to hide worktrees without sessions.
 - **Leads:** A lead's question notice no longer goes missing or appears twice when a connected computer answers late, and it clears when that lead is archived or deleted.
 - **Leads:** Leads ask their questions in the chat, with buttons, pictures and links, and no longer in the Overview. An open question still counts as "Needs an answer" and notifies you.
+- **Sessions:** Every open question in a chat puts the question mark on its tab, for leads and ordinary sessions, also when the agent asks with buttons in its reply. It clears when you answer or write back.
 - **Tabs:** Switching between a tab with a side panel and one without shows the chat and its panel together, without a flicker.

@@ -40,7 +40,7 @@ import { resolveProjectForSessionDirectory, normalizeProjectPath } from '@/lib/p
 import { isSessionDirectoryAdmitted } from '@/sync/session-admission-rule';
 import { CHAT_DRAFT_PROJECT_ID, isChatDirectoryPath } from '@/lib/chatDirectories';
 import { spaceIdOfLocation } from '@/lib/locations/location';
-import { openLeadQuestionTitles } from '@/lib/sessionLead';
+import { openQuestionTitles } from '@/lib/sessionLead';
 import { getSessionPinList, isSessionPinned } from '@/lib/sessionPins';
 import { useSessionPinnedStore } from '@/stores/useSessionPinnedStore';
 import { sessionHasSidebarRow } from '@/lib/sidebarSessionRows';
@@ -483,7 +483,7 @@ const buildSnapshot = (instanceName: string, includeTray: boolean): TraySnapshot
     }
   }
   for (const session of allSessions) {
-    const [question] = openLeadQuestionTitles(session);
+    const [question] = openQuestionTitles(session);
     if (question === undefined) continue;
     approvals.push({
       kind: 'form', id: `lead-question:${session.id}`, sessionId: session.id, sessionTitle: '',

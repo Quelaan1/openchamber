@@ -45,6 +45,7 @@ interface ShutdownDependencies {
   prWatchRuntime?: OptionalStop;
   extensionWaitsRuntime?: OptionalStop;
   laterPagesRuntime?: OptionalStop;
+  sessionAsks?: OptionalStop;
   sessionLead?: OptionalStop;
   mergeFollowRuntime?: OptionalStop;
   messageQueueRuntime?: OptionalStop;
@@ -126,6 +127,7 @@ export const createGracefulShutdownRuntime = (dependencies: ShutdownDependencies
     prWatchRuntime,
     extensionWaitsRuntime = null,
     laterPagesRuntime,
+    sessionAsks,
     sessionLead,
     mergeFollowRuntime,
     messageQueueRuntime,
@@ -218,6 +220,7 @@ export const createGracefulShutdownRuntime = (dependencies: ShutdownDependencies
     extensionServiceLifetime?.stop?.();
     extensionWaitsRuntime?.stop?.();
     laterPagesRuntime?.stop?.();
+    sessionAsks?.stop?.();
     sessionLead?.stop?.();
     syncToHmrState();
     console.log('Starting graceful shutdown...');

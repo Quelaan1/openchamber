@@ -8,7 +8,7 @@ import { createHubSubscription } from '../event-stream/hub-subscription.js';
 import { formatSyntheticConflictWarning, sendSyntheticWithConflictRecovery } from '../opencode/synthetic-conflict.js';
 import { OpenChamberControlError, controlErrorFields } from './error.js';
 import { readPageAnswer } from './render-page.js';
-import { asksPatch } from '../session-lead/metadata.js';
+import { pageAsksPatch } from '../session-asks/metadata.js';
 import type { MetadataDecider } from '../openchamber-sessions/session-metadata-store.js';
 import type { PrWatchEventHub } from '../pr-watch/runtime.js';
 import type { DispatchResultsOptions } from '../dispatch-results/runtime.js';
@@ -228,7 +228,7 @@ export function createLaterPages({
 
   const recordAsks = async (sessionId: string) => {
     const directory = pagesOf(sessionId).at(-1)?.directory ?? undefined;
-    await updateMetadata?.(sessionId, (metadata) => asksPatch(metadata, pagesOf(sessionId)
+    await updateMetadata?.(sessionId, (metadata) => pageAsksPatch(metadata, pagesOf(sessionId)
       .filter((page) => !page.answer)
       .map(({ callId, title, openedAt }) => ({ id: callId, title: title || 'Page', at: openedAt }))), { directory })
       .catch((error) => warn('[render.page] failed to mark the open question on its session:', controlErrorFields(error)?.message ?? error));

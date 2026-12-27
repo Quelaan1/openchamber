@@ -3,7 +3,7 @@ import type { Session } from '@/lib/opencode/model';
 import { nodeIdOfLocation } from '@/lib/locations/location';
 import { getLinkedIssues, isLinkedChange } from '@/lib/linkedIssues';
 import { getSessionGoal } from '@/lib/sessionGoalMetadata';
-import { hasOpenLeadQuestion, isLeadSession } from '@/lib/sessionLead';
+import { hasOpenQuestion, isLeadSession } from '@/lib/sessionLead';
 import { getSessionPinList } from '@/lib/sessionPins';
 import { getBtwSessionID } from '@/lib/sessionBtwMetadata';
 import { getSessionWork, isDoneSuggested, isWaitingOnYou } from '@/lib/sessionWorkMetadata';
@@ -46,7 +46,7 @@ const recordFacts = (session: Session): SessionRecordFacts => {
     looksDone: isDoneSuggested(session),
     waitingOnYou: isWaitingOnYou(session),
     lead: isLeadSession(session),
-    leadAsks: hasOpenLeadQuestion(session),
+    leadAsks: hasOpenQuestion(session),
     scheduled: scheduledRunSchema.safeParse(session.metadata).success,
     pin: getSessionPinList(session),
     openGoal: goal !== null && goal.status !== 'complete',

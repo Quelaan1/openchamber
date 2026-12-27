@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Session } from '@/lib/opencode/model';
 import { movedToOf } from '@/lib/locations/machine-work-api';
 import { getCurrentSessionAssist } from '@/lib/sessionAssistMetadata';
-import { hasOpenLeadQuestion } from '@/lib/sessionLead';
+import { hasOpenQuestion } from '@/lib/sessionLead';
 import { isDoneSuggested, isSessionInWork, isWaitingOnYou } from '@/lib/sessionWorkMetadata';
 import type { PrVisualSummary } from '@/stores/useGitHubPrStatusStore';
 import { isSessionUnread } from '@/sync/session-unread';
@@ -75,7 +75,7 @@ export function classifyOverviewSession(
   if (session.parentID || session.time.archived !== undefined || kind === 'btw' || movedToOf(session.metadata, session.id)) return null;
 
   if (facts.blocking) return { section: 'waiting', session, reason: facts.blocking, pr: null };
-  if (hasOpenLeadQuestion(session)) return { section: 'waiting', session, reason: 'question', pr: null };
+  if (hasOpenQuestion(session)) return { section: 'waiting', session, reason: 'question', pr: null };
   if (facts.activity) return { section: 'running', session, activity: facts.activity };
 
   const inWork = context.workEnabled && isSessionInWork(session);

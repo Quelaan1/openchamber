@@ -10,7 +10,7 @@ import { useExtensionWaitsStore } from '@/sync/extension-waits';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 import { isSessionUnread } from '@/sync/session-unread';
 import { getBtwSessionID } from '@/lib/sessionBtwMetadata';
-import { hasOpenLeadQuestion } from '@/lib/sessionLead';
+import { hasOpenQuestion } from '@/lib/sessionLead';
 
 export type CollapsedActivityState = 'permission' | 'form' | 'failed' | 'active' | 'unread' | null;
 
@@ -103,7 +103,7 @@ const collectActivityIds = (nodes: readonly SessionNode[]) => {
   const visit = (node: SessionNode, isSubtask: boolean): void => {
     const sessionId = node.session.id;
     active.add(sessionId);
-    leadAsks ||= hasOpenLeadQuestion(node.session);
+    leadAsks ||= hasOpenQuestion(node.session);
     openTurnCandidates.add(sessionId);
     const linkedSessionId = getBtwSessionID(node.session);
     if (linkedSessionId && linkedSessionId !== sessionId) {

@@ -126,20 +126,18 @@ describe('later pages', () => {
     expect(posts).toHaveLength(1);
   });
 
-  it('marks a lead as asking while its page is open, and no other session', async () => {
-    const stored = { ses_1: { openchamber: { lead: { at: 1 } } }, ses_2: {} };
+  it('marks its session as asking while a page is open', async () => {
+    const stored = { ses_1: {} };
     const updateMetadata = vi.fn(async (sessionId, decide) => {
       const patch = decide(stored[sessionId]);
-      if (patch) stored[sessionId].openchamber.lead.asks = patch.openchamber.lead.asks;
+      if (patch) stored[sessionId] = patch;
     });
     const { pages } = createPages(await tempDir(), { updateMetadata });
     await pages.open(open);
-    await pages.open({ ...open, sessionId: 'ses_2' });
-    await vi.waitFor(() => expect(updateMetadata).toHaveBeenCalledTimes(2));
-    expect(stored.ses_1.openchamber.lead.asks).toEqual([{ id: 'call_1', title: 'Pick a layout', at: expect.any(Number) }]);
-    expect(stored.ses_2).toEqual({});
+    await vi.waitFor(() => expect(updateMetadata).toHaveBeenCalledTimes(1));
+    expect(stored.ses_1.openchamber.asks.pages).toEqual([{ id: 'call_1', title: 'Pick a layout', at: expect.any(Number) }]);
     await pages.answer({ sessionId: 'ses_1', callId: 'call_1', summary: 'B' });
-    await vi.waitFor(() => expect(stored.ses_1.openchamber.lead.asks).toEqual([]));
+    await vi.waitFor(() => expect(stored.ses_1.openchamber.asks.pages).toBeNull());
   });
 
   it('keeps an open page answerable across a restart', async () => {

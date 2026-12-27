@@ -49,7 +49,7 @@ import { useWithoutPendingRemovals } from '@/sync/session-optimistic-edits';
 import { useSessionDraftsStore } from '@/stores/useSessionDraftsStore';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useSessionMarkedUnread, useSessionUnread } from '@/sync/session-unread';
-import { getLeadAvatar, hasOpenLeadQuestion } from '@/lib/sessionLead';
+import { getLeadAvatar, hasOpenQuestion } from '@/lib/sessionLead';
 import { LeadAvatarIcon } from '@/components/session/LeadAvatarIcon';
 import { useIsSessionAiRenamePending } from '@/sync/use-session-ai-rename';
 import { useMultiRunMemberIds } from '@/lib/multirun/useMultiRuns';
@@ -122,7 +122,7 @@ const SessionTabItem: React.FC<{
     }
     return result;
   }, [tab.id]));
-  const pendingRequest = blockingRequest ?? (hasOpenLeadQuestion(tab.session) ? 'form' : null);
+  const pendingRequest = blockingRequest ?? (hasOpenQuestion(tab.session) ? 'form' : null);
   const isUnread = useSessionUnread(tab.id);
   const markedUnread = useSessionMarkedUnread(tab.id);
   const showUnread = isUnread && (!isActive || markedUnread) && !isStreaming;

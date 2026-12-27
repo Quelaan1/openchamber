@@ -392,9 +392,9 @@ page and lets other clients pay only for the digest they already show.
 - In our own version the digest takes no new question (`asksInChat`, set in
   `server.ts`): the call gets `409`, saves nothing and tells the lead to ask on
   a page in Chat (`render.page` with `answerLater`). Closing a stored question
-  works. The later pages runtime keeps a lead's open pages in `lead.asks` as
-  `{ id, title, at }`, so the waiting marks and the question notice read them
-  like stored questions. It reads the open pages inside the metadata update, so
+  works. The later pages runtime keeps a session's open pages in `asks.pages`
+  (`../session-asks/DOCUMENTATION.md`), so the waiting marks and the question
+  notice read them like stored questions. It reads the open pages inside the metadata update, so
   of two writes at once the later one stores what is open now, and writes every
   session's list again at start, for a stop between the two files.
 - The server sets a question's `at` when its id is first stored and keeps it
