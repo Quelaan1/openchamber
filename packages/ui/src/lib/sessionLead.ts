@@ -167,9 +167,9 @@ export const getLeadDigest = (session: Pick<Session, 'metadata' | 'parentID'> | 
 };
 
 export const openLeadQuestionTitles = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): string[] => {
-  if (session?.time.archived !== undefined) return [];
   const cards = (getLeadDigest(session)?.questions ?? []).map(({ title, question }) => title.trim() || question.trim());
-  return [...cards, ...(readSessionLead(session)?.asks ?? []).map(({ title }) => title.trim())];
+  const titles = [...cards, ...(readSessionLead(session)?.asks ?? []).map(({ title }) => title.trim())];
+  return titles.length === 0 || session?.time.archived !== undefined ? [] : titles;
 };
 
 export const hasOpenLeadQuestion = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): boolean => (
