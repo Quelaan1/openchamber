@@ -1,6 +1,7 @@
 import React from 'react';
 import { PagesTab } from '@/components/chat/sharePages/inbox/PagesTab';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { onNextPaint } from '@/lib/timing/onNextPaint';
 import { formatShortcutForDisplay } from '@/lib/shortcuts';
 
 import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
@@ -527,6 +528,17 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
     coveredRef.current = chatCovered;
   }, [chatCovered]);
 
+  // On a session switch the panel stands at its new size at once, as the chat beside it does. The size can
+  // still be corrected before that paint, so the switch lasts until then. Shared panels arrive a render later.
+  const sharesPanels = useUIStore((state) => state.sharedContextPanels !== null);
+  const placeRef = React.useRef<string | null>(directoryKey);
+  const placeChanged = !sharesPanels && placeRef.current !== directoryKey;
+  React.useLayoutEffect(() => {
+    if (placeRef.current === directoryKey) return;
+    placeRef.current = null;
+    return onNextPaint(() => { placeRef.current = directoryKey; });
+  }, [directoryKey]);
+
   const panelSpring = useContextPanelSpring({
     panelRef,
     cardRef,
@@ -534,7 +546,7 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
     isVertical,
     isResizing,
     disabled: variant === 'center',
-    coverChanged,
+    coverChanged: coverChanged || placeChanged,
     size,
     closedSize,
     gutterSize: geometry.gutterSize,
