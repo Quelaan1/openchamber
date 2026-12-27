@@ -315,7 +315,7 @@ describe('lead history', () => {
       server.recordReport(owner, 'remote-result', { text: 'Done', metadata: {
         sessionID: 'remote', state: 'completed', origin: { id: 'node', name: 'Preview machine' },
       } });
-      await change({ id: 'remote', title: 'Remote', line: 'Done', sessionId: 'remote' });
+      await change({ id: 'remote', title: 'Remote', line: 'Done', left: 'Tests', sessionId: 'remote' });
       expect((await read()).directions.find((item) => item.id === 'remote').sessions).toContainEqual(
         expect.objectContaining({ sessionId: 'remote', machine: 'Preview machine', machineId: 'node' }),
       );
