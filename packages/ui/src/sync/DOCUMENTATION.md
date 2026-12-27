@@ -2536,7 +2536,9 @@ When the two sessions' directories have different panels open, only the row is
 highlighted with the press: the retained transcript shows when the session
 opens, in the same paint as its panels, which then stand at their size without
 the opening animation. Shown earlier, the chat wrapped again beside a panel
-that was still sliding in.
+that was still sliding in. `ContextPanel` treats the switch as lasting until
+the next paint, because the measured size can still correct the width before it.
+Shared panels are excluded: they are carried over a render later.
 
 `setCurrentSession` publishes `currentSessionId`/`currentSessionDirectory`
 synchronously, and the message fetch starts before that publication so the

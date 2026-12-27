@@ -43,7 +43,6 @@ export interface LeadActionDependencies {
   briefs: Pick<LeadBriefStore, 'pathOf' | 'read' | 'write'>;
   handOver: (sessionId: string, leadId: string) => Promise<{ sessionId: string; leadId: string }>;
   createError: (message: string, status: number) => Error;
-  /** Questions go on pages in Chat, so the digest takes none. Closing an old one still works. */
   asksInChat?: boolean;
   now?: () => number;
 }

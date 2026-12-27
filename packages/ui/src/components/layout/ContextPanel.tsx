@@ -528,8 +528,6 @@ export const ContextPanel: React.FC<{ zone?: ContextZone; variant?: 'center' | '
     coveredRef.current = chatCovered;
   }, [chatCovered]);
 
-  // On a session switch the panel stands at its new size at once, as the chat beside it does. The size can
-  // still be corrected before that paint, so the switch lasts until then. Shared panels arrive a render later.
   const sharesPanels = useUIStore((state) => state.sharedContextPanels !== null);
   const placeRef = React.useRef<string | null>(directoryKey);
   const placeChanged = !sharesPanels && placeRef.current !== directoryKey;

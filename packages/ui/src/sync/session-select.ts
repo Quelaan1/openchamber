@@ -131,7 +131,6 @@ const panelLayout = (directory: string): string => {
   }).join()
 }
 
-/** Panels follow the open session, so a transcript shown before it opens would stand beside the old session's panels. */
 const movesPanels = (from: string | null, to: string | null): boolean => (
   from !== null && to !== null && !useUIStore.getState().sharedContextPanels && panelLayout(from) !== panelLayout(to)
 )

@@ -71,8 +71,7 @@ export interface LaterPagesOptions {
   getOpenCodeAuthHeaders: DispatchResultsOptions['getOpenCodeAuthHeaders'];
   broadcastUiEvent?: ((event: { type: 'openchamber:render-later.updated'; properties: { revision: number; sessionID: string; pages: ReturnType<typeof toPublicPage>[] } }) => void) | null;
   readArchiveState?: (sessionId: string, options: { signal: AbortSignal }) => Promise<'active' | 'archived' | 'unknown'>;
-  /** Keeps a lead's open pages in its metadata, where the waiting marks and the question notice read them. */
-  updateMetadata?: ((sessionId: string, decide: MetadataDecider, options: { directory?: string | undefined }) => Promise<unknown>) | null;
+  updateMetadata?: ((sessionId: string, decide: MetadataDecider, options: { directory?: string | undefined }) => Promise<{ changed: boolean }>) | null;
   archiveReadTimeoutMs?: number;
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -229,13 +228,11 @@ export function createLaterPages({
 
   const recordAsks = async (sessionId: string) => {
     const directory = pagesOf(sessionId).at(-1)?.directory ?? undefined;
-    // Read inside, so that of two writes at once the later one still stores what is open now.
     await updateMetadata?.(sessionId, (metadata) => asksPatch(metadata, pagesOf(sessionId)
       .filter((page) => !page.answer)
       .map(({ callId, title, openedAt }) => ({ id: callId, title: title || 'Page', at: openedAt }))), { directory })
       .catch((error) => warn('[render.page] failed to mark the open question on its session:', controlErrorFields(error)?.message ?? error));
   };
-  // Catches up on what a stop between the two writes left behind.
   const recordAllAsks = async () => {
     for (const sessionId of new Set(Array.from(pages.values(), (page) => page.sessionId))) {
       if (stopped) return;

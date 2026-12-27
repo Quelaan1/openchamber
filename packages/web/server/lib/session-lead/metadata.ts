@@ -118,7 +118,6 @@ export const leadMarkSchema = z.object({
   at: z.number().finite(),
 });
 
-/** A question open on a page in the lead's chat, shown with `answerLater`. */
 const askSchema = z.object({ id: z.string(), title: z.string(), at: z.number().finite() });
 export type LeadAsk = z.infer<typeof askSchema>;
 

@@ -75,7 +75,6 @@ const metadataFor = (kind: NewSessionKind, avatar: LeadAvatar | null) => {
 };
 
 const createLike = async (old: Session, directory: string, kind: NewSessionKind, place: NewSessionPlace): Promise<Session | null> => {
-  // Only a lead that takes another lead's place is its successor, with its name and face.
   const avatar = kind === 'lead' && place === 'inPlace' ? getLeadAvatar(old) : null;
   const selection = selectionOf(old, directory);
   const agent = selection?.agentName ?? old.agent;
@@ -164,7 +163,6 @@ const start = async (sessionId: string, { kind, place, open }: NewSessionRequest
     return;
   }
 
-  // Beside it, the old session goes on, so it does not matter whether it runs.
   const [before, folder] = await Promise.all([place === 'inPlace' ? readTreeState(old) : null, probeFolder(directory)]);
   if (!isCurrentRuntime()) return;
   if (before && before.state !== 'idle') {

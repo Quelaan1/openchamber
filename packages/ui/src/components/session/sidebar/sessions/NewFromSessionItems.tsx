@@ -51,7 +51,6 @@ export function NewFromSessionItems({ session, Item, touch = false, open }: NewF
   if (!canStartFromSession(session)) return null;
   return ITEMS.map(({ kind, place, icon, label, labelWithoutTabs, hint }) => {
     const id = `${kind}-${place}`;
-    // Only taking its place archives the session, which a running one must not be.
     const blocked = running && place === 'inPlace';
     const item = (
       <Item

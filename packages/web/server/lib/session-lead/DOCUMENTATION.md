@@ -394,7 +394,9 @@ page and lets other clients pay only for the digest they already show.
   a page in Chat (`render.page` with `answerLater`). Closing a stored question
   works. The later pages runtime keeps a lead's open pages in `lead.asks` as
   `{ id, title, at }`, so the waiting marks and the question notice read them
-  like stored questions.
+  like stored questions. It reads the open pages inside the metadata update, so
+  of two writes at once the later one stores what is open now, and writes every
+  session's list again at start, for a stop between the two files.
 - The server sets a question's `at` when its id is first stored and keeps it
   when the lead sets the same card again unchanged. A changed card, or one set
   again after the user answered it, gets a new `at`: `id` and `at` together
