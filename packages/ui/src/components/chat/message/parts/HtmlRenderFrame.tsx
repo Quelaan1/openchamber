@@ -54,7 +54,9 @@ import {
 } from './htmlRender';
 import type { ShowToolPopup, ToolPopupContent } from '../types';
 import { pageAnswerSummary } from '../../uiBlocks/answer';
+import { laterPageNote } from '../../uiBlocks/draftStorage';
 import { NoteOnlyButton, NoteToggle, ShortTextarea } from '../../uiBlocks/NoteField';
+import { getRuntimeKey } from '@/lib/runtime-switch';
 import { useRenderPageHtml } from './renderPageImages';
 import { saveFile } from './saveFile';
 import { useHtmlRenderTheme } from './useHtmlRenderTheme';
@@ -506,8 +508,10 @@ function HtmlRenderFrame({ part, html, title, ask, onShowPopup }: HtmlRenderFram
 
     const [sent, setSent] = React.useState<HtmlRenderSubmission | null>(null);
     const [submitting, setSubmitting] = React.useState<'page' | 'note' | null>(null);
-    const [note, setNote] = React.useState('');
-    const [noteOpen, setNoteOpen] = React.useState(false);
+    const later = ask.kind === 'waiting' && ask.later === true;
+    const noteStorage = React.useMemo(() => later ? laterPageNote(getRuntimeKey(), part.sessionID, part.callID) : null, [later, part.callID, part.sessionID]);
+    const [note, setNote] = React.useState(() => noteStorage?.load() ?? '');
+    const [noteOpen, setNoteOpen] = React.useState(note !== '');
     const offline = useChatActionUnavailable();
     const [scriptErrors, setScriptErrors] = React.useState<string[] | null>(null);
     const [notDrawnReport, setNotDrawnReport] = React.useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
@@ -531,6 +535,7 @@ function HtmlRenderFrame({ part, html, title, ask, onShowPopup }: HtmlRenderFram
         try {
             await answerRenderedPage({ sessionId: part.sessionID, callId: part.callID, ...submission });
             setSent(submission);
+            noteStorage?.save('');
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             toast.error(t('chat.htmlRender.answerFailed'), { description: message });
@@ -538,7 +543,7 @@ function HtmlRenderFrame({ part, html, title, ask, onShowPopup }: HtmlRenderFram
         } finally {
             setSubmitting(null);
         }
-    }, [part.callID, part.sessionID, t]);
+    }, [noteStorage, part.callID, part.sessionID, t]);
     const handleSubmit = React.useCallback(
         (submission: HtmlRenderSubmission) => deliverAnswer(withPageNote(submission, note, t('chat.uiBlock.note.label')), 'page'),
         [deliverAnswer, note, t],
@@ -587,7 +592,10 @@ function HtmlRenderFrame({ part, html, title, ask, onShowPopup }: HtmlRenderFram
                             placeholder={t('chat.uiBlock.note.placeholder')}
                             aria-label={t('chat.uiBlock.note.label')}
                             disabled={submitting !== null || settled}
-                            onChange={(event) => setNote(event.target.value)}
+                            onChange={(event) => {
+                                setNote(event.target.value);
+                                noteStorage?.save(event.target.value);
+                            }}
                             rows={2}
                             autoFocus={!settled}
                         />

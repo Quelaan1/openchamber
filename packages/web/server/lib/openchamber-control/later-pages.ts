@@ -106,7 +106,7 @@ const keyOf = (sessionId: string, callId: string) => `${sessionId}\u0000${callId
 const sameText = (text: string) => text.toLowerCase().replace(/[\s\p{P}]+/gu, ' ').trim();
 const asksTheSame = (page: LaterPage, input: LaterPageInput) => (
   (page.title !== RENDER_PAGE_FALLBACK_TITLE && sameText(page.title) !== '' && sameText(page.title) === sameText(input.title))
-  || (sameText(page.question) !== '' && sameText(page.question) === sameText(input.question ?? ''))
+  || (!page.questionCaptured && !input.questionCaptured && sameText(page.question) !== '' && sameText(page.question) === sameText(input.question ?? ''))
 );
 const retryDelay = (failures: number) => Math.min(RETRY_BASE_DELAY_MS * 2 ** Math.max(failures - 1, 0), RETRY_MAX_DELAY_MS);
 const envelopeJson = (value: { title: string; page: string; questionCaptured?: string | undefined; summary?: string | undefined; data?: unknown; errors?: string[] }) => JSON.stringify(value).replace(/</g, '\\u003c');
@@ -297,7 +297,7 @@ export function createLaterPages({
         if (pages.has(key)) throw new OpenChamberControlError('This call already shows a page', 409);
         const repeated = refuseRepeat ? pagesOf(sessionId).find((page) => !page.answer && asksTheSame(page, input)) : undefined;
         if (repeated) {
-          throw new OpenChamberControlError(`This question is already open in the user's Overview: "${repeated.title}" (id ${repeated.callId}). It stays there until they answer, so never ask it again. Only if the question itself changed: withdraw the old one with lead.digest { questions: [{ id: "${repeated.callId}", close: true }] }, then show the new page. Nothing was shown.`, 409);
+          throw new OpenChamberControlError(`This question is already open in the user's Overview: "${repeated.title}" (id ${repeated.callId}). It stays there until they answer, so never ask it again. Only if the question itself changed: withdraw the old one with lead.digest { questions: [{ id: "${repeated.callId}", close: true }] }, then show the new page. If yours is a different question, give the page a title that names it. Nothing was shown.`, 409);
         }
         const values = Array.from(pages.values());
         const evicted = values.length >= MAX_PAGES ? values.find((page) => page.answer && !page.messageID) : undefined;

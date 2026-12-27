@@ -326,6 +326,7 @@ export const createSessionLeadServer = ({
     handOver: handover.handOver,
     createError,
     asksOnPages: true,
+    tracksSayWhatIsLeft: true,
   });
 
   const refreshBriefEntry = async (sessionId: string) => {

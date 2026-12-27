@@ -70,9 +70,13 @@ export const useLaterPage = (sessionID: string, callID: string): LaterPage | und
   useLaterPagesStore((state) => (sessionID ? state.bySession.get(sessionID)?.find((page) => page.callID === callID) : undefined))
 );
 
+export const isOpenInOverview = (page: LaterPage): boolean => page.status === 'open' && page.at !== undefined;
+
 export const useOpenLaterPages = (sessionID: string): readonly LaterPage[] => (
-  useLaterPagesStore(useShallow((state) => (state.bySession.get(sessionID) ?? []).filter((page) => page.status === 'open')))
+  useLaterPagesStore(useShallow((state) => (state.bySession.get(sessionID) ?? []).filter(isOpenInOverview)))
 );
+
+export const useSessionLaterPages = (sessionID: string): readonly LaterPage[] | undefined => useLaterPagesStore((state) => state.bySession.get(sessionID));
 
 export const resetLaterPagesForRuntimeSwitch = (): void => {
   remoteSessions.clear();

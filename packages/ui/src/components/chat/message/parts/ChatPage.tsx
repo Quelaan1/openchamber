@@ -8,8 +8,9 @@ import type { ToolPart } from '@/lib/opencode/model';
 import { renderedPage } from '@/lib/opencode/tools';
 import { isLeadSession } from '@/lib/sessionLead';
 import { cn } from '@/lib/utils';
-import { useLaterPage } from '@/sync/later-pages';
+import { isOpenInOverview, useLaterPage } from '@/sync/later-pages';
 import { useLeadSessionSelector } from '@/sync/live-session-hooks';
+import { useSessionUIStore } from '@/sync/session-ui-store';
 import { useSessionDirectory } from '@/sync/sync-context';
 import type { ShowToolPopup } from '../types';
 import { ShownPage } from './HtmlRenderFrame';
@@ -28,16 +29,23 @@ export function ChatPage(props: ChatPageProps) {
 
 function LaterPage({ title, ...props }: ChatPageProps & { title: string }) {
     const { sessionID } = props.part;
-    const isLead = useLeadSessionSelector(sessionID, useSessionDirectory(sessionID), isLeadSession);
-    return isLead ? <OverviewQuestionLine {...props} title={title} /> : <ShownPage {...props} />;
+    const directory = useSessionDirectory(sessionID);
+    const isLead = useLeadSessionSelector(sessionID, directory, isLeadSession);
+    const page = useLaterPage(sessionID, props.part.callID);
+    return isLead && (page?.status !== 'open' || isOpenInOverview(page)) ? <OverviewQuestionLine {...props} title={title} directory={directory} /> : <ShownPage {...props} />;
 }
 
-function OverviewQuestionLine({ part, title, onShowPopup }: ChatPageProps & { title: string }) {
+function OverviewQuestionLine({ part, title, directory, onShowPopup }: ChatPageProps & { title: string; directory: string | undefined }) {
     const { t } = useI18n();
     const page = useLaterPage(part.sessionID, part.callID);
     const [expanded, setExpanded] = React.useState(false);
     const ask = laterPageAsk(page);
     const waiting = ask.kind === 'waiting';
+    const openInOverview = () => {
+        const { currentSessionId, setCurrentSession } = useSessionUIStore.getState();
+        if (currentSessionId !== part.sessionID) void setCurrentSession(part.sessionID, directory ?? null);
+        requestOverview(part.sessionID);
+    };
     const openLabel = t('sessions.sidebar.run.menu.openOverview');
     return (
         <div className="my-2" data-overview-question={part.callID}>
@@ -46,7 +54,7 @@ function OverviewQuestionLine({ part, title, onShowPopup }: ChatPageProps & { ti
                 className="group/question flex max-w-full min-w-0 items-center gap-1.5 text-start typography-meta pointer-coarse:min-h-9"
                 aria-expanded={waiting ? undefined : expanded}
                 title={waiting ? openLabel : undefined}
-                onClick={() => (waiting ? requestOverview(part.sessionID) : setExpanded((shown) => !shown))}
+                onClick={() => (waiting ? openInOverview() : setExpanded((shown) => !shown))}
             >
                 <Icon name="question" className={cn('size-3.5 shrink-0', waiting ? 'text-status-warning' : 'text-muted-foreground')} />
                 <span dir="auto" className="min-w-0 truncate text-foreground">{title || t('chat.htmlRender.untitled')}</span>

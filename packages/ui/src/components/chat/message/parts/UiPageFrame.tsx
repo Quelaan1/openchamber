@@ -7,8 +7,10 @@ import type { RenderedPageAsk } from '@/lib/opencode/tools';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { useGuestsStore } from '@/lib/guests/store';
 import { answerRenderedPage } from '@/lib/renderPageAnswer';
+import { getRuntimeKey } from '@/lib/runtime-switch';
 import { pageAnswerSummary, uiBlockAnswerData, type UiBlockAnswer } from '../../uiBlocks/answer';
 import type { UiBlockHost } from '../../uiBlocks/UiBlock';
+import { laterPageDraft } from '../../uiBlocks/draftStorage';
 import { useUiBlockComponent } from '../../uiBlocks/useUiBlockComponent';
 import { DeclinePageButton } from './DeclinePageButton';
 import { usePageDecline } from './usePageDecline';
@@ -27,6 +29,8 @@ export function UiPageFrame({ part, source, ask }: { part: ToolPart; source: str
         ask.kind === 'waiting' && sentSummary === null && !submitting,
     );
     const waiting = ask.kind === 'waiting' && sentSummary === null && decline !== 'declined';
+    const later = ask.kind === 'waiting' && ask.later === true;
+    const draft = React.useMemo(() => later ? laterPageDraft(getRuntimeKey(), sessionID, callID) : undefined, [later, sessionID, callID]);
     const blocking = waiting && pageBlocksTurn(ask);
     const [offered, setOffered] = React.useState(waiting);
     if (waiting && !offered) setOffered(true);
@@ -96,6 +100,7 @@ export function UiPageFrame({ part, source, ask }: { part: ToolPart; source: str
                         source={source}
                         complete
                         host={host}
+                        draft={draft}
                         onNotDrawn={reportNotDrawn}
                         onDrawn={acknowledgesDraw ? reportDrawn : undefined}
                         outlineNoteAnswer

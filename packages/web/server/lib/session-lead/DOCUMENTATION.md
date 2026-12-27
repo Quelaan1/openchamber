@@ -428,7 +428,13 @@ page and lets other clients pay only for the digest they already show.
   `s-<n>` with an empty title; each news string takes `updatedAt` as `at`.
   The UI derives the same ids. The next write stores the new shape and
   removes the two old keys.
-- The server never asks the lead to update the digest.
+- Every open track needs `left` (`tracksSayWhatIsLeft`, set in `server.ts`):
+  what still has to happen. It is checked and not stored. Without it, or with
+  "none" or "done", the call gets `409`, saves nothing and tells the lead to
+  close the track, because leads wrote "merged and live" into a line and left
+  the task under "Active tasks". The result lists the tracks the call did not
+  touch as `stillActive`.
+- Outside such a call the server never asks the lead to update the digest.
 - `avatar` (`{ icon, color }`) is the face the user picked, written only by
   `lead.avatar`, which is the user's alone (it refuses a call from a session,
   `403`). It takes `sessionId`, `at` (the `lead.at` the user saw), `icon`

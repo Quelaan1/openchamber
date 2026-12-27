@@ -217,9 +217,9 @@ function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps &
     else if (standalone) setDialog(true);
     else if (!panelOpen) useUIStore.getState().openContextSurface(dir, 'subagents');
   };
-  const requested = useOverviewRequest((state) => state.sessionId === sessionId);
+  const requested = useOverviewRequest((state) => state.openFor === sessionId);
   const openRequested = React.useEffectEvent(() => {
-    if (takeOverviewRequest(sessionId)) openOverview();
+    if (takeOverviewRequest('openFor', sessionId)) openOverview();
   });
   React.useEffect(() => {
     if (requested && visible) openRequested();

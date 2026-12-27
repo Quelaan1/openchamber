@@ -16,6 +16,7 @@ import { LeadPageValues, useLeadPages } from '@/hooks/useLeadPages';
 import type { SquadPage } from './LeadPool';
 import { LeadSection } from './LeadSection';
 import { useLeadDate } from './useLeadDate';
+import { takeOverviewRequest, useOverviewRequest } from './overviewRequest';
 import { directionLabel, leadPresentation } from './leadPresentation';
 import { useDirection, type DirectionPreview, type OverviewState } from './useOverview';
 
@@ -79,6 +80,13 @@ function LeadPages({ overview, sessionId, directory, onNavigate, count, question
   const overviewTitle = t(summaryTab ? 'chat.questionCard.summaryTab' : 'overview.title');
   const { current, visit, select, back, scroll } = useLeadPages<Selection>('overview', overviewTitle);
   const { selection } = current;
+  const requested = useOverviewRequest((state) => state.showFor === sessionId);
+  const showRequested = React.useEffectEvent(() => {
+    if (takeOverviewRequest('showFor', sessionId) && selection !== 'overview' && selection !== 'questions') select('overview');
+  });
+  React.useEffect(() => {
+    if (requested) showRequested();
+  }, [requested]);
   const directions = overview.data?.directions ?? [];
   const wide = !mobile && wideEnough;
   const section = selection === 'overview' || selection === 'brief' || selection === 'questions' ? undefined : selection;

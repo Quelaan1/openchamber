@@ -97,7 +97,7 @@ describe('lead digest input', () => {
 });
 
 describe('lead actions', () => {
-  const setup = async (metadata = LEAD, stored = metadata, hasAvailableIcon = async () => false, asksOnPages = false) => {
+  const setup = async (metadata = LEAD, stored = metadata, hasAvailableIcon = async () => false, asksOnPages = false, tracksSayWhatIsLeft = false) => {
     const briefs = createLeadBriefStore({ dataDir: await dataDir() });
     const writes = [];
     const state = { stored };
@@ -118,6 +118,7 @@ describe('lead actions', () => {
       handOver,
       createError,
       asksOnPages,
+      tracksSayWhatIsLeft,
       now: () => 42,
     });
     return { actions, briefs, updateMetadata, handOver, writes, state };
@@ -298,6 +299,20 @@ describe('lead actions', () => {
     expect((await actions.execute('lead.digest', {}, 'ses_lead')).digest.tracks).toEqual([{ ...track, squadIds: ['squad_1'] }]);
   });
 
+  it('makes a lead close a finished task instead of rewriting its line, and lists the ones it left alone', async () => {
+    const { actions, briefs, state } = await setup(LEAD, LEAD, undefined, true, true);
+    await briefs.write('ses_lead', '# Goal\n');
+    const track = (id, left) => ({ id, title: id, line: 'Merged and live', ...(left !== undefined && { left }) });
+    for (const left of [undefined, '', 'None.', 'nothing left', 'Done']) {
+      await expect(actions.execute('lead.digest', { tracks: [track('a', left)] }, 'ses_lead')).rejects.toMatchObject({ status: 409, message: expect.stringContaining('close: true') });
+    }
+    await actions.execute('lead.digest', { tracks: [track('a', 'No agent yet; starts after the review'), track('b', 'Deployment to dev')] }, 'ses_lead');
+    expect(digestOf(state).tracks).toEqual([{ id: 'a', title: 'a', line: 'Merged and live' }, { id: 'b', title: 'b', line: 'Merged and live' }]);
+    await expect(actions.execute('lead.digest', { tracks: [{ id: 'a', close: true }] }, 'ses_lead'))
+      .resolves.toMatchObject({ stillActive: [{ id: 'b', title: 'b', line: 'Merged and live' }], note: expect.stringContaining('Close each one') });
+    await expect(actions.execute('lead.digest', { tracks: [{ id: 'b', close: true }] }, 'ses_lead')).resolves.not.toHaveProperty('stillActive');
+  });
+
   it('takes no question when the lead asks on pages, but closes old ones and takes tracks and news', async () => {
     const stored = { openchamber: { lead: { at: 1, digest: { questions: [{ ...question('old'), at: 5 }], tracks: [], news: [], suggestions: [], updatedAt: 5 } } } };
     const { actions, briefs, state } = await setup(stored, stored, undefined, true);
@@ -313,6 +328,9 @@ describe('lead actions', () => {
     expect((await actions.execute('lead.digest', {}, 'ses_lead', undefined, pages)).openQuestions).toEqual(open);
     const saved = await actions.execute('lead.digest', { questions: [{ id: 'call_1', close: true }] }, 'ses_lead', undefined, pages);
     expect(saved.openQuestions).toEqual([{ id: 'call_2', title: 'Colour' }]);
+    const bare = await setup(LEAD, LEAD, undefined, true);
+    await expect(bare.actions.execute('lead.digest', { questions: [{ id: 'call_2', close: true }] }, 'ses_lead', undefined, pages))
+      .resolves.toMatchObject({ withdrawn: ['call_2'], openQuestions: [] });
   });
 
   it('keeps the time a question was first asked when it is replaced', async () => {

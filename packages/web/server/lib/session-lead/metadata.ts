@@ -325,6 +325,14 @@ export interface DigestChanges {
   suggestions: string[] | null;
 }
 
+const NOTHING_LEFT = /^(?:(?:none|nothing|no|n\/?a|nil|done|completed?|finished)\b(?: (?:is )?(?:left|more|open|remains?|remaining|further))?|)\W*$/i;
+const leftSchema = z.object({ id: z.string(), close: z.unknown().optional(), left: optionalText });
+
+export const tracksWithNothingLeft = (tracks: SectionInput): string[] => (listOf(tracks) ?? []).flatMap((item) => {
+  const track = leftSchema.safeParse(item).data;
+  return track && track.close === undefined && NOTHING_LEFT.test(cleanLine(track.left)) ? [track.id] : [];
+});
+
 export const parseDigestInput = (input: DigestInput): { changes: DigestChanges } | { error: string } => {
   const questions = readChanges(input.questions, questionInputSchema, readQuestion, 'questions is a list of { id, title, about, question, options: [{ label, effect }], recommended, sessionId } or { id, close: true }');
   if ('error' in questions) return questions;

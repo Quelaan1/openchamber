@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { parseGuestIconRef } from '@openchamber/sdk';
 import { BRIEF_MAX_LENGTH, briefFill, briefForDisplay, changeStrands, holdsStrandsSection, readBriefDocument, writeBriefDocument } from './brief-document.js';
-import { answeredAfter, applyDigestChanges, DIGEST_SECTIONS, digestForLead, digestPatch, LEAD_BOT_KEYS, LEAD_COLOR_KEYS, LEAD_HEX_COLOR, LEAD_NO_COLOR, openDigest, parseDigestInput, readLead, sectionInputSchema } from './metadata.js';
+import { answeredAfter, applyDigestChanges, DIGEST_SECTIONS, digestForLead, digestPatch, LEAD_BOT_KEYS, LEAD_COLOR_KEYS, LEAD_HEX_COLOR, LEAD_NO_COLOR, openDigest, parseDigestInput, readLead, sectionInputSchema, tracksWithNothingLeft } from './metadata.js';
 import type { AppliedDigest, LeadDigest } from './metadata.js';
 import type { createDirections } from './directions.js';
 import type { MetadataDecider, SessionMetadata } from '../openchamber-sessions/session-metadata-store.js';
@@ -44,6 +44,7 @@ export interface LeadActionDependencies {
   handOver: (sessionId: string, leadId: string) => Promise<{ sessionId: string; leadId: string }>;
   createError: (message: string, status: number) => Error;
   asksOnPages?: boolean;
+  tracksSayWhatIsLeft?: boolean;
   now?: () => number;
 }
 
@@ -65,6 +66,7 @@ type SavedDigest = {
   tracks: string[];
   news: number;
   openQuestions?: { id: string; title: string }[];
+  stillActive?: { id: string; title: string; line: string }[];
   answeredRemoved?: string[];
   droppedFromSuggestions?: string[];
   note?: string;
@@ -136,7 +138,7 @@ const applyEdits = (body: string, edits: readonly z.infer<typeof editSchema>[]):
   return { body: result };
 };
 
-export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon, briefs, handOver, createError, journal, answerAdmitted, overview, readPool, readTeam, refreshOverview, strategy, directions, changedOverview, changedBrief, asksOnPages = false, now = Date.now }: LeadActionDependencies) => {
+export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon, briefs, handOver, createError, journal, answerAdmitted, overview, readPool, readTeam, refreshOverview, strategy, directions, changedOverview, changedBrief, asksOnPages = false, tracksSayWhatIsLeft = false, now = Date.now }: LeadActionDependencies) => {
   const oneBriefWriteAtATime = createKeyedSerializer();
   const requireLead = async (sessionId: string | null) => {
     if (!sessionId) throw createError('Call this from the lead session itself', 400);
@@ -204,16 +206,25 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
       const result = { sessionId: session.id, empty: !open, digest: open ? digestForLead(open) : null, ...(asked.length > 0 && { openQuestions: asked }) };
       return reports?.length ? { ...result, reports } : result;
     }
+    const parsed = parseDigestInput(fields.data);
+    const onPages = new Set(pages?.openQuestions(session.id).map(({ id }) => id));
+    const withdrawn = 'error' in parsed ? [] : parsed.changes.questions.filter((change) => 'close' in change && onPages.has(change.id)).map(({ id }) => id);
+    if (pages && withdrawn.length > 0 && !('error' in parsed) && parsed.changes.questions.length === withdrawn.length
+      && parsed.changes.tracks.length === 0 && parsed.changes.news.length === 0 && parsed.changes.suggestions === null) {
+      for (const id of withdrawn) await pages.withdraw(session.id, id);
+      return { sessionId: session.id, withdrawn, openQuestions: pages.openQuestions(session.id) };
+    }
     if (await briefs.read(session.id) === null) {
       throw createError('This lead has no brief yet. Write the brief with lead.brief first, then send the digest again. Nothing was saved.', 409);
     }
-    const parsed = parseDigestInput(fields.data);
     if ('error' in parsed) throw createError(`${parsed.error}. Nothing was saved.`, 400);
     if (asksOnPages && parsed.changes.questions.some((change) => 'question' in change)) {
       throw createError('Ask with openchamber_render and answerLater: true, and the page opens in the Overview by itself: ui with Choice or Button for the options, html when pictures or designs help them decide, with links and your recommendation on the page. lead.digest takes questions only to close them with { id, close: true }. Nothing was saved.', 409);
     }
-    const onPages = new Set(pages?.openQuestions(session.id).map(({ id }) => id));
-    const withdrawn = parsed.changes.questions.filter((change) => 'close' in change && onPages.has(change.id)).map(({ id }) => id);
+    const nothingLeft = tracksSayWhatIsLeft ? tracksWithNothingLeft(fields.data.tracks) : [];
+    if (nothingLeft.length > 0) {
+      throw createError(`These tasks say nothing about what is left: ${nothingLeft.join(', ')}. If the work is finished, close it: { id, close: true, line, results }. Merged and live is finished; a shared build, release or server update still to come goes in one task of its own. Otherwise send the task again with left: what still has to happen and who or what it waits for. Nothing was saved.`, 409);
+    }
     parsed.changes.questions = parsed.changes.questions.filter(({ id }) => !withdrawn.includes(id));
     const outcome: DigestWriteOutcome = { applied: null };
     let previous = lead?.digest;
@@ -238,9 +249,12 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
         if (!known.has(key)) journal.stagePublication(session.id, cardAnchor(messageId, key), lead.at);
       }
     }
+    const touched = new Set(parsed.changes.tracks.map(({ id }) => id));
+    const stillActive = tracksSayWhatIsLeft ? written.digest.tracks.filter(({ id }) => !touched.has(id)).map(({ id, title, line }) => ({ id, title, line })) : [];
     const notes = [
       written.answeredRemoved.length > 0 ? 'The user answered the questions in answeredRemoved, so they left the queue; their answers reached you in a message.' : null,
       written.droppedSuggestions.length > 0 ? 'The user dismissed the suggestions in droppedFromSuggestions before, so they were left out. Do not offer them again.' : null,
+      stillActive.length > 0 ? 'The user still sees the tasks in stillActive as active. Close each one whose work is finished now, in one more call.' : null,
     ].filter(Boolean);
     const saved: SavedDigest = {
       sessionId: session.id,
@@ -251,6 +265,7 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
     };
     const asked = pages?.openQuestions(session.id) ?? [];
     if (asked.length > 0) saved.openQuestions = asked;
+    if (stillActive.length > 0) saved.stillActive = stillActive;
     if (written.answeredRemoved.length > 0) saved.answeredRemoved = written.answeredRemoved;
     if (written.droppedSuggestions.length > 0) saved.droppedFromSuggestions = written.droppedSuggestions;
     if (notes.length > 0) saved.note = notes.join(' ');

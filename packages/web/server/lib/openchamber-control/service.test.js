@@ -2038,6 +2038,12 @@ describe('render.page with answerLater', () => {
     await expect(service.execute('render.page', { ...ask, html: '<!doctype html><p>Colour?</p>', title: 'Pick a colour' }, '/repo', { ...lead, contextCallId: 'call_3' }))
       .resolves.toMatchObject({ stillOpen: [{ id: 'call_1', title: 'Pick a layout' }] });
 
+    // Script-written options leave only shared static text, so equal text there is no repeat.
+    for (const [contextCallId, title] of [['call_5', 'Pick a font'], ['call_6', 'Pick a size']]) {
+      await expect(service.execute('render.page', { html: '<!doctype html><p>Choose an option</p><script>draw()</script>', title, answerLater: true }, '/repo', { ...lead, contextCallId }))
+        .resolves.toMatchObject({ shown: true });
+    }
+
     await expect(laterPages.withdraw('ses_1', 'call_1')).resolves.toBe(true);
     await expect(laterPages.withdraw('ses_1', 'call_1')).resolves.toBe(false);
     await expect(laterPages.source('ses_1', 'call_1')).rejects.toMatchObject({ statusCode: 404 });
