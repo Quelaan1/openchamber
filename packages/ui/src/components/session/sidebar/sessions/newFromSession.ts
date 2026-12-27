@@ -9,6 +9,7 @@ import { traitsOf } from '@/lib/locations/traits';
 import { opencodeClient } from '@/lib/opencode/client';
 import type { Session } from '@/lib/opencode/model';
 import { captureRuntimeInstance, getRuntimeKey } from '@/lib/runtime-switch';
+import type { LeadAvatar } from '@/lib/leadAvatar';
 import { getLeadAvatar, withLeadAvatar, withSessionLead } from '@/lib/sessionLead';
 import { isOperatorChildSession } from '@/lib/sessionOperatorChild';
 import { resolveGlobalSessionDirectory, useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
@@ -23,8 +24,12 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { resolveSessionSubtreeIds, runSessionSubtreeAction } from './sessionSubtreeActions';
 
 type Translate = (key: I18nKey, params?: I18nParams) => string;
+type OpenSession = (created: Session) => void;
 
-export const canStartNewLead = (session: Session): boolean => (
+export type NewSessionKind = 'lead' | 'session';
+export type NewSessionPlace = 'beside' | 'inPlace';
+
+export const canStartFromSession = (session: Session): boolean => (
   !isVSCodeRuntime() && !session.time?.archived && !session.parentID && !isOperatorChildSession(session)
 );
 
@@ -62,16 +67,22 @@ const selectionOf = (old: Session, directory: string) => {
   return captureGuestPromptSelection(old.id, directory);
 };
 
-const createLeadLike = async (old: Session, directory: string): Promise<Session | null> => {
+const metadataFor = (kind: NewSessionKind, avatar: LeadAvatar | null) => {
+  if (kind === 'session') return undefined;
   const now = Date.now();
-  const avatar = getLeadAvatar(old);
   const marked = withSessionLead({}, true, now);
+  return avatar ? withLeadAvatar(marked, now, avatar) : marked;
+};
+
+const createLike = async (old: Session, directory: string, kind: NewSessionKind, place: NewSessionPlace): Promise<Session | null> => {
+  // Only a lead that takes another lead's place is its successor, with its name and face.
+  const avatar = kind === 'lead' && place === 'inPlace' ? getLeadAvatar(old) : null;
   const selection = selectionOf(old, directory);
   const agent = selection?.agentName ?? old.agent;
-  const lead = await createSession(
+  const created = await createSession(
     avatar ? old.title.trim() || undefined : undefined,
     directory,
-    avatar ? withLeadAvatar(marked, now, avatar) : marked,
+    metadataFor(kind, avatar),
     undefined,
     {
       model: selection ? { providerID: selection.providerID, id: selection.modelID, variant: selection.variant } : undefined,
@@ -79,76 +90,110 @@ const createLeadLike = async (old: Session, directory: string): Promise<Session 
     },
     'preserve',
   );
-  if (!lead) return null;
+  if (!created) return null;
 
   if (selection) {
     const selections = useSelectionStore.getState();
-    selections.saveSessionModelSelection(lead.id, selection.providerID, selection.modelID);
+    selections.saveSessionModelSelection(created.id, selection.providerID, selection.modelID);
     if (agent) {
-      selections.saveSessionAgentSelection(lead.id, agent);
-      selections.saveAgentModelForSession(lead.id, agent, selection.providerID, selection.modelID);
-      selections.saveAgentModelVariantForSession(lead.id, agent, selection.providerID, selection.modelID, selection.variant);
+      selections.saveSessionAgentSelection(created.id, agent);
+      selections.saveAgentModelForSession(created.id, agent, selection.providerID, selection.modelID);
+      selections.saveAgentModelVariantForSession(created.id, agent, selection.providerID, selection.modelID, selection.variant);
     }
   }
   const permissionMode = permissionModeForNewSession(undefined, traitsOf(directory).isolated, useUIStore.getState().permissionDefaultMode);
   if (permissionMode) {
     void import('@/stores/permissionStore')
-      .then(({ usePermissionStore }) => usePermissionStore.getState().setSessionMode(lead.id, permissionMode))
-      .catch((error) => console.warn('[new-lead] failed to apply the default permission mode:', error));
+      .then(({ usePermissionStore }) => usePermissionStore.getState().setSessionMode(created.id, permissionMode))
+      .catch((error) => console.warn('[new-from-session] failed to apply the default permission mode:', error));
   }
-  return lead;
+  return created;
 };
 
-const takePlace = (oldId: string, lead: Session, open: ((lead: Session) => void) | undefined): void => {
+const show = (created: Session): void => {
+  useUIStore.getState().closeMainSurfaces();
+  useSessionUIStore.getState().setCurrentSession(created.id, resolveGlobalSessionDirectory(created));
+};
+
+const openBeside = (oldId: string, created: Session, open: OpenSession | undefined): void => {
+  if (open) {
+    open(created);
+    return;
+  }
+  const tabs = useSessionTabsStore.getState();
+  tabs.placeTabBeside(created.id, oldId, 'after');
+  tabs.pinTab(created.id);
+  show(created);
+};
+
+const takePlace = (oldId: string, created: Session, open: OpenSession | undefined): void => {
   const tabs = useSessionTabsStore.getState();
   const hadShownTab = !open && useUIStore.getState().sessionTabsEnabled && tabs.tabIds.includes(oldId);
-  tabs.placeTabBefore(lead.id, oldId);
+  tabs.placeTabBeside(created.id, oldId, 'before');
   if (hadShownTab && useSessionUIStore.getState().currentSessionId !== oldId) return;
   if (open) {
-    open(lead);
+    open(created);
     return;
   }
-  if (!hadShownTab) tabs.pinTab(lead.id);
-  useUIStore.getState().closeMainSurfaces();
-  useSessionUIStore.getState().setCurrentSession(lead.id, resolveGlobalSessionDirectory(lead));
+  if (!hadShownTab) tabs.pinTab(created.id);
+  show(created);
 };
 
-const replace = async (sessionId: string, t: Translate, open: ((lead: Session) => void) | undefined): Promise<void> => {
+const FAILURES = {
+  lead: {
+    create: 'sessions.sidebar.session.newLead.createFailed',
+    archive: 'sessions.sidebar.session.newLead.notArchived',
+  },
+  session: {
+    create: 'sessions.sidebar.session.newSession.createFailed',
+    archive: 'sessions.sidebar.session.newSession.notArchived',
+  },
+} as const satisfies Record<NewSessionKind, Record<'create' | 'archive', I18nKey>>;
+
+type NewSessionRequest = { kind: NewSessionKind; place: NewSessionPlace; open?: OpenSession };
+
+const start = async (sessionId: string, { kind, place, open }: NewSessionRequest, t: Translate): Promise<void> => {
   const isCurrentRuntime = captureRuntimeInstance();
+  const failures = FAILURES[kind];
   const leave = await requestGuestPageLeave();
   const old = useGlobalSessionsStore.getState().entityById.get(sessionId);
-  if (!leave.allowed || !isCurrentRuntime() || !old || !canStartNewLead(old)) return;
+  if (!leave.allowed || !isCurrentRuntime() || !old || !canStartFromSession(old)) return;
   const directory = resolveGlobalSessionDirectory(old);
   if (!directory) {
-    toast.error(t('sessions.sidebar.session.newLead.createFailed'));
+    toast.error(t(failures.create));
     return;
   }
 
-  const [before, folder] = await Promise.all([readTreeState(old), probeFolder(directory)]);
+  // Beside it, the old session goes on, so it does not matter whether it runs.
+  const [before, folder] = await Promise.all([place === 'inPlace' ? readTreeState(old) : null, probeFolder(directory)]);
   if (!isCurrentRuntime()) return;
-  if (before.state !== 'idle') {
+  if (before && before.state !== 'idle') {
     toast.error(t(before.state === 'running' ? 'sessions.sidebar.session.newLead.running' : 'sessions.sidebar.session.newLead.unchecked'));
     return;
   }
   if (folder === 'missing') {
-    toast.error(t('sessions.sidebar.session.newLead.createFailed'), { description: t('sessions.folderGone.mark') });
+    toast.error(t(failures.create), { description: t('sessions.folderGone.mark') });
     return;
   }
 
-  const lead = await createLeadLike(old, directory);
+  const created = await createLike(old, directory, kind, place);
   if (!isCurrentRuntime()) return;
-  if (!lead) {
-    toast.error(t('sessions.sidebar.session.newLead.createFailed'));
+  if (!created) {
+    toast.error(t(failures.create));
+    return;
+  }
+  if (!before) {
+    leave.run(() => openBeside(old.id, created, open));
     return;
   }
 
   const release = hideSessionsUntilSettled([old.id, ...before.descendantIds]);
   try {
-    leave.run(() => takePlace(old.id, lead, open));
+    leave.run(() => takePlace(old.id, created, open));
     const now = await readTreeState(old);
     if (!isCurrentRuntime()) return;
     if (now.state !== 'idle') {
-      toast.error(t('sessions.sidebar.session.newLead.notArchived'));
+      toast.error(t(failures.archive));
       return;
     }
     await runSessionSubtreeAction('archive', old, now.descendantIds, useSessionUIStore.getState(), t);
@@ -157,15 +202,15 @@ const replace = async (sessionId: string, t: Translate, open: ((lead: Session) =
   }
 };
 
-const replacing = new Set<string>();
+const starting = new Set<string>();
 
-export const startNewLeadInPlace = async (sessionId: string, t: Translate, open?: (lead: Session) => void): Promise<void> => {
+export const startFromSession = async (sessionId: string, request: NewSessionRequest, t: Translate): Promise<void> => {
   const key = `${getRuntimeKey()}\n${sessionId}`;
-  if (replacing.has(key)) return;
-  replacing.add(key);
+  if (starting.has(key)) return;
+  starting.add(key);
   try {
-    await replace(sessionId, t, open);
+    await start(sessionId, request, t);
   } finally {
-    replacing.delete(key);
+    starting.delete(key);
   }
 };

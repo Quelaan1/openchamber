@@ -13,7 +13,7 @@ interface SessionTabsStore {
 
   ensureTab: (sessionId: string, slotIds?: readonly string[]) => void;
   pinTab: (sessionId: string) => void;
-  placeTabBefore: (sessionId: string, besideId: string) => void;
+  placeTabBeside: (sessionId: string, besideId: string, side: 'before' | 'after') => void;
   closeTab: (sessionId: string) => void;
   closeOtherTabs: (sessionId: string) => void;
   reorderTabs: (activeId: string, overId: string) => void;
@@ -101,12 +101,12 @@ export const useSessionTabsStore = create<SessionTabsStore>()(
           set({ pinOnOpenIds: [...pinOnOpenIds, sessionId] });
         },
 
-        placeTabBefore: (sessionId, besideId) => {
+        placeTabBeside: (sessionId, besideId, side) => {
           if (!sessionId || sessionId === besideId) return;
           const { tabIds, previewTabId, sets } = get();
           const place = (tabSet: SessionTabSet): SessionTabSet => (tabSet.tabIds.includes(besideId) ? {
-            tabIds: tabSet.tabIds.filter((id) => id !== sessionId).flatMap((id) => (id === besideId ? [sessionId, id] : [id])),
-            previewTabId: tabSet.previewTabId === besideId ? sessionId : tabSet.previewTabId,
+            tabIds: tabSet.tabIds.filter((id) => id !== sessionId).flatMap((id) => (id !== besideId ? [id] : side === 'before' ? [sessionId, id] : [id, sessionId])),
+            previewTabId: side === 'before' && tabSet.previewTabId === besideId ? sessionId : tabSet.previewTabId,
           } : tabSet);
           set({
             ...place({ tabIds, previewTabId }),

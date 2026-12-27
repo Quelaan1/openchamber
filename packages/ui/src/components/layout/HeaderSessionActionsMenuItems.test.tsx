@@ -248,16 +248,16 @@ test('offers restore for an archived subsession whose parent is active', async (
   expect(retentionButton()?.textContent).toBe('Restore');
 });
 
-test('offers New lead, disabled while the session runs and hidden for a subagent', async () => {
-  const item = () => document.querySelector<HTMLButtonElement>('[data-session-new-lead="target"]');
+test('offers a new lead and session, in place only while the session rests, and none for a subagent', async () => {
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('[data-session-new]')].map((item) => [item.dataset.sessionNew, item.disabled]);
   useGlobalSessionsStore.getState().upsertSession(session('target'));
   try {
     await renderMenu();
-    expect(item()?.disabled).toBe(false);
+    expect(items()).toEqual([['lead-beside', false], ['lead-inPlace', false], ['session-beside', false], ['session-inPlace', false]]);
     await act(async () => replaceGlobalSessionStatusById(new Map([['target', { status: { type: 'busy' }, directory: '/workspace' }]])));
-    expect(item()?.disabled).toBe(true);
+    expect(items()).toEqual([['lead-beside', false], ['lead-inPlace', true], ['session-beside', false], ['session-inPlace', true]]);
     await act(async () => useGlobalSessionsStore.getState().upsertSession({ ...session('target'), parentID: 'parent' }));
-    expect(item()).toBeNull();
+    expect(items()).toEqual([]);
   } finally {
     replaceGlobalSessionStatusById(new Map());
   }

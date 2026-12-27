@@ -15,11 +15,12 @@ import { setActionRefs } from '@/sync/session-actions';
 import { usePendingSessionRemovalStore } from '@/sync/session-optimistic-edits';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { toast } from '@/components/ui';
-import { canStartNewLead, startNewLeadInPlace } from './newLeadInPlace';
+import { canStartFromSession, startFromSession } from './newFromSession';
 import { undoArchive } from './sessionSubtreeActions';
 
 const NODE_DIRECTORY = '/nodes/a1b2c3d4e5f6/repo';
 const t = (key: I18nKey) => key;
+const startNewLeadInPlace = (id: string, translate: typeof t, open?: (created: Session) => void) => startFromSession(id, { kind: 'lead', place: 'inPlace', open }, translate);
 
 const session = (id: string, over: Partial<Session> = {}): Session => ({
   id,
@@ -220,6 +221,63 @@ describe('the tab', () => {
   });
 });
 
+describe('beside the old session', () => {
+  test('a new lead opens in a kept tab after it, and the old one goes on running', async () => {
+    add(session('a'), oldLead(), session('b'));
+    openTabs(['a', 'old', 'b'], 'a', 'a');
+    replaceGlobalSessionStatusById(new Map([['old', { status: { type: 'busy' }, directory: '/workspace' }]]));
+    await startFromSession('old', { kind: 'lead', place: 'beside' }, t);
+    expect(tabs().tabIds).toEqual(['a', 'old', 'new-1', 'b']);
+    expect(tabs().previewTabId).toBe('a');
+    expect(events).toEqual(['create', 'open new-1']);
+    expect(errors).toEqual([]);
+  });
+
+  test('a new lead beside a lead is its own, with the same agent and model', async () => {
+    const old = oldLead();
+    add(old);
+    openTabs(['old'], 'old');
+    await startFromSession('old', { kind: 'lead', place: 'beside' }, t);
+    const [{ params }] = created;
+    expect(params?.title).toBeUndefined();
+    expect(params?.agent).toBe('build');
+    expect(params?.model).toEqual({ providerID: 'anthropic', id: 'opus', variant: 'high' });
+    expect(isLeadSession(session('x', { metadata: params?.metadata }))).toBe(true);
+    expect(JSON.stringify(params?.metadata)).not.toContain('old brief');
+  });
+
+  test('a session without a tab still gets the new one a kept tab', async () => {
+    add(oldLead());
+    openTabs(['a'], 'a');
+    await startFromSession('old', { kind: 'session', place: 'beside' }, t);
+    expect(tabs().pinOnOpenIds).toEqual(['new-1']);
+    expect(current()).toBe('new-1');
+  });
+});
+
+describe('a new ordinary session', () => {
+  test('is no lead, in place or beside, also from a lead', async () => {
+    add(oldLead());
+    openTabs(['old'], 'old');
+    await startFromSession('old', { kind: 'session', place: 'beside' }, t);
+    await startFromSession('old', { kind: 'session', place: 'inPlace' }, t);
+    for (const { params } of created) {
+      expect(params?.title).toBeUndefined();
+      expect(isLeadSession(session('x', { metadata: params?.metadata }))).toBe(false);
+    }
+    expect(tabs().tabIds).toEqual(['new-2', 'old', 'new-1']);
+    expect(useGlobalSessionsStore.getState().entityById.get('old')?.time.archived).toBe(9);
+  });
+
+  test('names itself in its errors', async () => {
+    add(oldLead());
+    openTabs(['old'], 'old');
+    createFails = true;
+    await startFromSession('old', { kind: 'session', place: 'inPlace' }, t);
+    expect(errors).toEqual(['sessions.sidebar.session.newSession.createFailed']);
+  });
+});
+
 describe('running sessions', () => {
   test('nothing changes while the session runs', async () => {
     add(oldLead());
@@ -334,12 +392,12 @@ describe('failures and undo', () => {
 });
 
 test('is not offered for archived sessions, subagents or sessions another agent runs', () => {
-  expect(canStartNewLead(oldLead())).toBe(true);
-  expect(canStartNewLead(session('plain'))).toBe(true);
-  expect(canStartNewLead(session('archived', { time: { created: 1, updated: 1, archived: 2 } }))).toBe(false);
-  expect(canStartNewLead(session('subagent', { parentID: 'old' }))).toBe(false);
-  expect(canStartNewLead(session('worker', { metadata: { openchamber: { kind: 'operator-child', parentID: 'old' } } }))).toBe(false);
-  expect(canStartNewLead(session('remote-worker', {
+  expect(canStartFromSession(oldLead())).toBe(true);
+  expect(canStartFromSession(session('plain'))).toBe(true);
+  expect(canStartFromSession(session('archived', { time: { created: 1, updated: 1, archived: 2 } }))).toBe(false);
+  expect(canStartFromSession(session('subagent', { parentID: 'old' }))).toBe(false);
+  expect(canStartFromSession(session('worker', { metadata: { openchamber: { kind: 'operator-child', parentID: 'old' } } }))).toBe(false);
+  expect(canStartFromSession(session('remote-worker', {
     metadata: { openchamber: { kind: 'operator-child', remoteOwner: { hub: 'hub', hubLabel: 'Hub', sessionId: 'old' } } },
   }))).toBe(false);
 });

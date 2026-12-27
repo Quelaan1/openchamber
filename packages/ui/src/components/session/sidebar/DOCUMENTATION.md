@@ -581,8 +581,11 @@ Hand to a lead's own trigger, the digest track waiting on its lead.
 - Turning a lead back into an ordinary session drops `lead` whole, so making
   it a lead again starts from a new mark time and a new face.
 
-New lead in a session's menu (desktop, header tab, phone;
-`sessions/newLeadInPlace.ts`) starts an empty lead in the session's place and
+New lead and New session in a session's menu (desktop, header tab, phone;
+`sessions/newFromSession.ts`) start an empty one beside the session, which
+stays and may be running. A lead started beside another gets a name and face of
+its own. "in same tab" (without tabs, as on the phone, "Replace with") starts it
+in the session's place and
 then archives the session through `runSessionSubtreeAction`, so its toasts and
 Undo are the archive's own. The new lead takes the folder, agent, model and
 variant, and from a lead also the name and the face it shows; brief, digest and

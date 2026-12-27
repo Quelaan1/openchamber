@@ -37,7 +37,7 @@ import { LeadAvatarIcon } from '@/components/session/LeadAvatarIcon';
 import { openLeadAppearance } from '@/components/session/leadAppearanceRequest';
 import type { Session } from '@/lib/opencode/model';
 import { handSessionToLead, setSessionLead } from '@/sync/session-lead';
-import { NewLeadMenuItem } from '@/components/session/sidebar/sessions/NewLeadMenuItem';
+import { NewFromSessionItems } from '@/components/session/sidebar/sessions/NewFromSessionItems';
 import { useProjectLeads } from '@/components/session/sidebar/sessions/useProjectLeads';
 import { takeOverSession } from '@/sync/session-take-over';
 import { getBtwSessionID } from '@/lib/sessionBtwMetadata';
@@ -378,7 +378,7 @@ export const MobileSessionRow: React.FC<{
           {t('sessions.sidebar.session.menu.leadAppearance')}
         </ContextMenuItem>
       ) : null}
-      <NewLeadMenuItem session={session} Item={ContextMenuItem} touch open={(lead) => selectMobileSession(lead, row.projectId, actions.close)} />
+      <NewFromSessionItems session={session} Item={ContextMenuItem} touch open={(created) => selectMobileSession(created, row.projectId, actions.close)} />
       {topLevel && !isOperatorChildSession(session) && !leadAvatar ? <HandToLeadItems session={session} projectId={row.projectId ?? null} /> : null}
       {isOperatorChildSession(session) ? (
         <ContextMenuItem onClick={() => { void takeOverSession(session.id, directory || null).catch(() => toast.error(t('sessions.sidebar.session.takeOver.failed'))); }}>
