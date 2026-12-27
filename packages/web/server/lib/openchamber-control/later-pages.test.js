@@ -99,7 +99,7 @@ describe('later pages', () => {
     const dataDir = await tempDir();
     const { pages, posts, run, broadcastUiEvent } = createPages(dataDir);
     await pages.open(open);
-    expect(pages.snapshot().pages).toEqual([{ sessionID: 'ses_1', callID: 'call_1', status: 'open' }]);
+    expect(pages.snapshot().pages).toEqual([{ sessionID: 'ses_1', callID: 'call_1', status: 'open', title: 'Pick a layout', at: expect.any(Number) }]);
 
     await expect(pages.answer({ sessionId: 'ses_1', callId: 'call_1', summary: ' Layout B ', data: { layout: '<b>' } }))
       .resolves.toEqual({ answered: true });
@@ -147,7 +147,7 @@ describe('later pages', () => {
 
     const second = createPages(dataDir);
     await second.pages.load();
-    expect(second.pages.snapshot().pages).toEqual([{ sessionID: 'ses_1', callID: 'call_1', status: 'open' }]);
+    expect(second.pages.snapshot().pages).toEqual([{ sessionID: 'ses_1', callID: 'call_1', status: 'open', title: 'Pick a layout', at: expect.any(Number) }]);
     await expect(second.pages.answer({ sessionId: 'ses_1', callId: 'call_1', declined: true })).resolves.toEqual({ answered: false });
     await second.run();
     expect(second.posts[0].body).toMatchObject({ metadata: { outcome: 'declined' }, description: 'Pick a layout: declined' });

@@ -116,7 +116,7 @@ export const DISPATCH_GUIDANCE = 'Small tasks: subagent tool. New chat for user 
   + ' Find existing sessions by title via session.list. For a result from session.send or session.fork, pass returnResult: true with the prompt.'
   + ' Background subagents and ownWork results wake you. Keep immediate delivery unless noisy (watch.start childIds, minutes; watch.read for detail). Many similar tasks or a standing group sharing resources: weigh squad.create within the approved models, verify squad.result evidence.';
 
-export const WAKE_REPLY_GUIDANCE = 'After a background or session wake, say in your final reply what changed since your last one and repeat outstanding questions, decisions and user steps. Do not recap earlier findings.';
+export const WAKE_REPLY_GUIDANCE = 'After a background or session wake, say in your final reply what changed since your last one and name in one line what still waits on the user. A question already on an open card or page is asked: never ask it again. Do not recap earlier findings.';
 
 export const directToolsGuidance = (names: string[]) =>
   `For ${names.join(', ')}, call directly when offered as a direct tool. Otherwise in execute use search({query: name, limit: 1}) with the exact tool name alone (no namespace or keywords), then await the call.`;
@@ -126,7 +126,7 @@ const SHOW_PAGE_GUIDANCE = 'openchamber_render: one inline HTML page per answer 
 export const RENDER_PAGE_GUIDANCE = SHOW_PAGE_GUIDANCE
   + ' Visual design choices: html with awaitAnswer. For any nonblocking choice use answerLater instead and continue; answers arrive as messages.';
 
-export const LEAD_ASKING_GUIDANCE = 'Asking the user: every decision goes on a page in Chat, openchamber_render with answerLater, never on a lead.digest question card, in a block of your reply or in the question tool.'
+export const LEAD_ASKING_GUIDANCE = 'Asking the user: every decision goes on a page, openchamber_render with answerLater, never on a lead.digest question card, in a block of your reply or in the question tool. The page opens in the Overview and stays there until the user answers, so ask each question once.'
   + ' ui for choices and typed fields, html for a visual comparison, pictures and designs.'
   + ' The call returns at once, so reports keep reaching you while the page is open.';
 

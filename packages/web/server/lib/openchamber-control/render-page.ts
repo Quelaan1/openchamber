@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { inspectLocalImage } from '../markdown-image-grants/inspect-image.js';
-import { asNonEmptyString, isString } from '../shared/guards.js';
+import { asNonEmptyString, isRecord, isString } from '../shared/guards.js';
 import { isOperatorChildSession } from '../session-lineage.js';
+import { readLead } from '../session-lead/metadata.js';
 import { OpenChamberControlError, controlErrorFields } from './error.js';
 import type { LocalImageInspection } from '../markdown-image-grants/inspect-image.js';
 import type { ControlInput, ActionContext } from './contracts.js';
@@ -46,6 +47,7 @@ export interface PageAnswersOptions {
 export interface RenderPageContext extends ActionContext {
   sessionId?: string | null;
   callId?: string | null;
+  messageId?: string | null;
   onAccepted?: (() => void) | undefined;
 }
 export interface RenderPageDependencies {
@@ -158,7 +160,7 @@ const renderPageTitleFromHtml = (html: string) => (
   elementText(html, /<title\b[^>]*>([\s\S]*?)<\/title>/i)
   || elementText(html, /<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/i)
 ).slice(0, RENDER_PAGE_MAX_TITLE_LENGTH).trim();
-const RENDER_PAGE_FALLBACK_TITLE = 'Page';
+export const RENDER_PAGE_FALLBACK_TITLE = 'Page';
 
 const RENDER_PAGE_MAX_QUESTION_LENGTH = 2_000;
 const renderPageQuestion = (field: string, content: string) => {
@@ -208,6 +210,10 @@ const SHARED_REMOTE_IMAGES_NOTE = "The page names https images: they show here b
 const REMOTE_IMAGE_RE = /(?:src\s*=\s*["']?|url\(\s*["']?)https?:\/\//i;
 
 const LATER_NOTE = "Shown to the user, and you are not waiting: they answer it whenever they like, and the page stays open until they do. Their answer reaches you later as a message in this session, with the page's title and what it asked, their summary and data. Go on with work that does not depend on it, or end your turn; don't ask the same question again meanwhile.";
+
+const LEAD_LATER_NOTE = "The question is open in the user's Overview, drawn there as you sent it, and you are not waiting: they answer it whenever they like, and it stays until they do. Chat shows only a line that leads to it, so don't repeat the question or its options in your reply. Their answer reaches you later as a message in this session. Never ask it again meanwhile. stillOpen lists your other questions the user has not answered yet: those are asked too. If this page replaces one of them, or one no longer matters, withdraw it with lead.digest { questions: [{ id, close: true }] }.";
+
+const LEAD_AWAIT_REFUSAL = 'A lead does not hold its turn for an answer. Send the same page with answerLater: true instead of awaitAnswer: it opens in the Overview and the answer reaches you as a message. Nothing was shown.';
 
 const pageKey = (sessionId: string, callId: string) => `${sessionId}\u0000${callId}`;
 
@@ -333,21 +339,18 @@ export const createPageAnswers = ({ onWaitChange = () => {} }: PageAnswersOption
 
 const OPERATOR_CHILD_REFUSAL = 'The user does not interact with this session. Show the page without awaitAnswer or answerLater. Ask your parent agent in plain text in a needs-decision report and end your turn. With result delivery active, the report can wake the parent so it can reply with a follow-up message.';
 
-const isOperatorChild = async (readSession: NonNullable<RenderPageDependencies['readSession']>, sessionId: string) => {
-  try {
-    return isOperatorChildSession(await readSession(sessionId));
-  } catch {
-    return false;
-  }
+const readAsker = async (readSession: NonNullable<RenderPageDependencies['readSession']>, sessionId: string) => {
+  const session = await readSession(sessionId).catch(() => null);
+  return { isOperatorChild: isOperatorChildSession(session), isLead: Boolean(session && 'metadata' in session && !session.parentID && isRecord(session.metadata) && readLead(session.metadata)) };
 };
 
-export const createRenderPageAction = ({ isEnabled, pageAnswers, hasUnreadChat, readSession = async () => null, laterPages = null, sharePages = null }: RenderPageDependencies) => async (input: ControlInput, { sessionId, callId, directory, signal, onAccepted }: RenderPageContext = {}) => {
+export const createRenderPageAction = ({ isEnabled, pageAnswers, hasUnreadChat, readSession = async () => null, laterPages = null, sharePages = null }: RenderPageDependencies) => async (input: ControlInput, { sessionId, callId, messageId, directory, signal, onAccepted }: RenderPageContext = {}) => {
   if (!await isEnabled()) {
     throw new OpenChamberControlError('The render tool is turned off in OpenChamber settings', 403);
   }
-  if ((input.awaitAnswer === true || input.answerLater === true) && sessionId && await isOperatorChild(readSession, sessionId)) {
-    throw new OpenChamberControlError(OPERATOR_CHILD_REFUSAL, 403);
-  }
+  const asker = (input.awaitAnswer === true || input.answerLater === true) && sessionId ? await readAsker(readSession, sessionId) : null;
+  if (asker?.isOperatorChild) throw new OpenChamberControlError(OPERATOR_CHILD_REFUSAL, 403);
+  if (asker?.isLead && laterPages && input.awaitAnswer === true && input.answerLater !== true && input.share == null) throw new OpenChamberControlError(LEAD_AWAIT_REFUSAL, 409);
   const shareRequested = input.share !== undefined && input.share !== null;
   if (!shareRequested && input.recipients !== undefined) {
     if (sharePages?.isAvailable() !== true) throw new OpenChamberControlError('Sharing pages is not available in enterprise mode without a relay the policy allows. Nothing was shown or sent', 403, { code: 'enterprise_mode' });
@@ -409,8 +412,11 @@ export const createRenderPageAction = ({ isEnabled, pageAnswers, hasUnreadChat, 
     if (!laterPages) {
       throw new OpenChamberControlError('This server cannot keep a page open for a later answer; ask in text', 503);
     }
-    await laterPages.open({ sessionId, callId, title, field, ...renderPageQuestion(field, content), directory });
-    return withHidden({ shown: true, title, answerLater: true }, LATER_NOTE);
+    const isLead = asker?.isLead === true;
+    await laterPages.open({ sessionId, callId, title, field, ...renderPageQuestion(field, content), directory, messageId, content, refuseRepeat: isLead });
+    if (!isLead) return withHidden({ shown: true, title, answerLater: true }, LATER_NOTE);
+    const stillOpen = laterPages.openQuestions(sessionId).filter(({ id }) => id !== callId);
+    return withHidden({ shown: true, title, answerLater: true, id: callId, stillOpen }, LEAD_LATER_NOTE);
   }
   if (input.awaitAnswer !== true) {
     if (field === 'ui') {

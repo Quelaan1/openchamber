@@ -33,6 +33,10 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { isDecided, sendsOnLastChoice, type DigestDraft, type QuestionDraft } from './leadDigestDraft';
 import { saveDraft, useLeadDraft, useLeadVisible, useVisibleDigest } from '@/hooks/useLeadOverview';
 import { AnsweredQuestionCard, LeadQuestionCard } from './LeadQuestionCard';
+import { LeadPageQuestion } from './LeadPageQuestion';
+import { usePageQuestions } from './usePageQuestions';
+import { takeOverviewRequest, useOverviewRequest } from './overviewRequest';
+import { useOpenLaterPages } from '@/sync/later-pages';
 import { useLeadReplies } from './leadReplies';
 import { LeadTrackRow } from './LeadTrackRow';
 import { useLeadChildren, type LeadChild } from './leadTracks';
@@ -213,7 +217,14 @@ function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps &
     else if (standalone) setDialog(true);
     else if (!panelOpen) useUIStore.getState().openContextSurface(dir, 'subagents');
   };
-  const waiting = openQuestions.length;
+  const requested = useOverviewRequest((state) => state.sessionId === sessionId);
+  const openRequested = React.useEffectEvent(() => {
+    if (takeOverviewRequest(sessionId)) openOverview();
+  });
+  React.useEffect(() => {
+    if (requested && visible) openRequested();
+  }, [requested, visible]);
+  const waiting = openQuestions.length + useOpenLaterPages(sessionId).length;
   const needsYou = waiting === 1 ? t('chat.leadDigest.needsYouOne') : t('chat.leadDigest.needsYouMany', { count: waiting });
   return (
     <>
@@ -267,6 +278,8 @@ const Overview = ({ sessionId, directory, owner, onNavigate, state, overview, su
     const directions = new Set(overview.data?.directions?.map(({ id }) => id));
     return digest?.tracks.filter((track) => !directions.has(track.id)) ?? [];
   }, [digest, overview.data?.directions]);
+  const pages = usePageQuestions(sessionId);
+  const pagesNow = useMinuteTickerNow(pages.open.length > 0);
   const [sentCards, setSentCards] = React.useState<readonly SentCard[]>([]);
   const draft: Draft = current;
   const setDraft = (next: Draft) => saveDraft(owner, { ...current, ...next }, false);
@@ -352,10 +365,13 @@ const Overview = ({ sessionId, directory, owner, onNavigate, state, overview, su
 
   const questions = (
     <>
-        {openQuestions.length + sentCards.length > 0 ? (
+        {openQuestions.length + sentCards.length + pages.shown.length > 0 ? (
           <section className="flex flex-col gap-1.5">
-            <SectionTitle waiting={openQuestions.length > 0}>{t('chat.leadDigest.needsYou')}</SectionTitle>
+            <SectionTitle waiting={openQuestions.length + pages.open.length > 0}>{t('chat.leadDigest.needsYou')}</SectionTitle>
             <ul className="flex flex-col gap-2">
+              {pages.shown.map((page) => (
+                <LeadPageQuestion key={page.callID} page={page} directory={directory} age={page.at === undefined ? null : relativeTime(t, page.at, pagesNow)} />
+              ))}
               <DigestItems items={openQuestions}>{(childrenById, now) => openQuestions.map((item) => {
                 const key = answeredQuestionKey(item);
                 const answer = draft.answers.get(key);
@@ -410,7 +426,7 @@ const Overview = ({ sessionId, directory, owner, onNavigate, state, overview, su
     </div>
   ) : null;
   return (
-    <LeadScope sessionId={sessionId} directory={directory} overview={overview} onNavigate={onNavigate} count={openQuestions.length}
+    <LeadScope sessionId={sessionId} directory={directory} overview={overview} onNavigate={onNavigate} count={openQuestions.length + pages.open.length}
       questions={questions} send={sendButton} news={news} summaryTab={summaryTab}>
         {tracks.length > 0 ? (
           <section className="flex flex-col gap-1">

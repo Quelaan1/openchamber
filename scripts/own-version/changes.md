@@ -5,7 +5,7 @@
 - **Leads:** Right-click a tab and choose New lead or New session to open one in a tab next to it, or "in same tab" to replace it. The replaced one goes to the archive, with Undo.
 - **Sidebar:** Turn off "Show empty worktrees" in the display menu to hide worktrees without sessions.
 - **Leads:** A lead's question notice no longer goes missing or appears twice when a connected computer answers late, and it clears when that lead is archived or deleted.
-- **Leads:** Leads ask their questions in the chat, with buttons, pictures and links, and no longer in the Overview. An open question still counts as "Needs an answer" and notifies you.
+- **Leads:** A lead's questions now open in the Overview, with their buttons, pictures and links. The chat shows one line that leads there. A question stays until you answer it, and the lead cannot ask it a second time meanwhile.
 - **Sessions:** Every open question in a chat puts the question mark on its tab, for leads and ordinary sessions, also when the agent asks with buttons in its reply. It clears when you answer or write back.
 - **Tabs:** Switching between a tab with a side panel and one without shows the chat and its panel together, without a flicker.
 - **Chat:** Save messages in Settings → Quick messages and send one with a single click from the line below the message box. In an open chat, a draft you are writing stays where it is.

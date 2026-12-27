@@ -264,7 +264,7 @@ export const CONTROL_ONLY_PARAMETER_PROPERTIES = Object.freeze({
       },
       required: ['id'],
     },
-    description: 'lead.digest: only { id, close: true }, to remove an old question card. New questions are refused: ask in Chat with openchamber_render and answerLater.',
+    description: 'lead.digest: only { id, close: true }, to withdraw a question that changed or no longer matters. openQuestions in the result lists the open ones. Ask a new one with openchamber_render and answerLater; it opens in the Overview.',
   },
   news: { type: 'array', items: { type: 'string' }, description: 'lead.digest: lines to append, one per thing that changed, each at most 400 characters; the newest 30 are kept' },
   suggestions: { type: 'array', items: { type: 'string' }, description: 'lead.digest: replaces the list; at most 3 lines, work worth doing outside what the user gave you, with why' },

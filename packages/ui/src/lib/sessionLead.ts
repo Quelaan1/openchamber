@@ -175,6 +175,12 @@ export const openQuestionTitles = (session: Pick<Session, 'metadata' | 'parentID
   return titles.length === 0 || session?.time.archived !== undefined ? [] : titles;
 };
 
+export const leadQuestionCount = (session: Pick<Session, 'metadata' | 'parentID'> | null | undefined): number => {
+  if (!readSessionLead(session)) return 0;
+  const pages = parseMetadata(asksSchema, session?.metadata).data?.openchamber.asks.pages ?? [];
+  return (getLeadDigest(session)?.questions.length ?? 0) + pages.length;
+};
+
 export const hasOpenQuestion = (session: Pick<Session, 'metadata' | 'parentID' | 'time'> | null | undefined): boolean => (
   openQuestionTitles(session).length > 0
 );

@@ -389,10 +389,12 @@ page and lets other clients pay only for the digest they already show.
   unknown id or more than 12 open questions or tracks refuses the whole call.
   A lead without a brief file gets `409` and nothing is written, so the
   context a lead wakes up with never rests on the digest alone.
-- In our own version the digest takes no new question (`asksInChat`, set in
+- In our own version the digest takes no new question (`asksOnPages`, set in
   `server.ts`): the call gets `409`, saves nothing and tells the lead to ask on
-  a page in Chat (`render.page` with `answerLater`). Closing a stored question
-  works. The later pages runtime keeps a session's open pages in `asks.pages`
+  a page (`render.page` with `answerLater`), which opens in the Overview under
+  "Needs you" while Chat shows one line that leads to it. `openQuestions` in
+  the result lists the pages still open. Closing one of those ids withdraws the
+  page, and closing a stored question works too. The later pages runtime keeps a session's open pages in `asks.pages`
   (`../session-asks/DOCUMENTATION.md`), so the waiting marks and the question
   notice read them like stored questions. It reads the open pages inside the metadata update, so
   of two writes at once the later one stores what is open now, and writes every

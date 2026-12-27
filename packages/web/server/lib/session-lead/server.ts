@@ -325,7 +325,7 @@ export const createSessionLeadServer = ({
     briefs,
     handOver: handover.handOver,
     createError,
-    asksInChat: true,
+    asksOnPages: true,
   });
 
   const refreshBriefEntry = async (sessionId: string) => {

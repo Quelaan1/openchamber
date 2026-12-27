@@ -409,7 +409,7 @@ describe('when to link', () => {
     };
     const guidance = await guidanceOf({});
     expect(guidance).toMatch(/wake, say in your final reply what changed since your last one/);
-    expect(guidance).toMatch(/repeat outstanding questions, decisions and user steps/);
+    expect(guidance).toMatch(/name in one line what still waits on the user\. A question already on an open card or page is asked: never ask it again/);
     expect(guidance).toContain('Do not recap earlier findings.');
     expect(guidance).not.toMatch(/repl(y|ies)\b[^.]*\b(fold|folded|collapsed?|visible|open|above)\b/i);
 

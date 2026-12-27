@@ -308,7 +308,7 @@ const readChanges = <Input extends { id: string }, Change extends { id: string }
   if (!list.success) return { error: invalidListMessage };
   const changes: Change[] = [];
   for (const input of list.data) {
-    const id = invalidId(input.id);
+    const id = 'close' in input ? null : invalidId(input.id);
     if (id) return { error: id };
     if (changes.some((change) => change.id === input.id)) return { error: `The id ${input.id} is named twice in one call` };
     const change = read(input);

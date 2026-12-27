@@ -186,7 +186,7 @@ const markdownImageSources = (message: JsonObject) => {
   return sources;
 };
 
-const spilledPageHtml = (input: JsonObject | undefined) => {
+const spilledPageField = (input: JsonObject | undefined, field: 'html' | 'ui') => {
   if (!isString(input?.action) || !input.action.trim().startsWith('{')) return undefined;
   let revived: JsonValue;
   try {
@@ -195,9 +195,16 @@ const spilledPageHtml = (input: JsonObject | undefined) => {
     return undefined;
   }
   if (!isJsonRecord(revived)) return undefined;
-  return isJsonRecord(revived.parameters) && Object.hasOwn(revived.parameters, 'html')
-    ? revived.parameters.html
-    : revived.html;
+  return isJsonRecord(revived.parameters) && Object.hasOwn(revived.parameters, field)
+    ? revived.parameters[field]
+    : revived[field];
+};
+
+const pageField = (part: JsonObject, field: 'html' | 'ui') => {
+  const state = isJsonRecord(part.state) ? part.state : undefined;
+  const input = isJsonRecord(state?.input) ? state.input : undefined;
+  const parameters = isJsonRecord(input?.parameters) ? input.parameters : undefined;
+  return [parameters?.[field], input?.[field], spilledPageField(input, field)].find(isString);
 };
 
 function* imageToolParts(message: JsonObject) {
@@ -228,13 +235,17 @@ const renderPages = (message: JsonObject) => {
   const pages = new Map<JsonValue | undefined, string>();
   for (const part of imageToolParts(message)) {
     if (part.name !== 'openchamber_render') continue;
-    const state = isJsonRecord(part.state) ? part.state : undefined;
-    const input = isJsonRecord(state?.input) ? state.input : undefined;
-    const parameters = isJsonRecord(input?.parameters) ? input.parameters : undefined;
-    const html = [parameters?.html, input?.html, spilledPageHtml(input)].find(isString);
+    const html = pageField(part, 'html');
     if (html !== undefined) pages.set(part.id, html);
   }
   return pages;
+};
+
+export const renderPageContent = (message: JsonObject, callId: string, field: 'html' | 'ui') => {
+  for (const part of imageToolParts(message)) {
+    if (part.name === 'openchamber_render' && part.id === callId) return pageField(part, field) ?? null;
+  }
+  return null;
 };
 
 const renderPageSources = (message: JsonObject) => {
@@ -304,7 +315,7 @@ const toolResultImageSources = (message: JsonObject) => {
   return sources;
 };
 
-const fetchMessage = async ({ sessionId, messageId, directory, buildOpenCodeUrl, getOpenCodeAuthHeaders }: MessageLookup) => {
+export const fetchMessage = async ({ sessionId, messageId, directory, buildOpenCodeUrl, getOpenCodeAuthHeaders }: MessageLookup) => {
   const url = new URL(buildOpenCodeUrl(
     `/api/session/${encodeURIComponent(sessionId)}/message/${encodeURIComponent(messageId)}`,
     '',

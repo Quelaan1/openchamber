@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import { z } from 'zod';
 
 const laterPageSchema = z.object({
@@ -8,6 +9,8 @@ const laterPageSchema = z.object({
   summary: z.string().optional(),
   data: z.json().optional().catch(undefined),
   undelivered: z.literal(true).optional().catch(undefined),
+  title: z.string().optional().catch(undefined),
+  at: z.number().finite().optional().catch(undefined),
 });
 
 export type LaterPage = z.infer<typeof laterPageSchema>;
@@ -65,6 +68,10 @@ export const applyLaterPagesSnapshot = (snapshot: z.infer<typeof laterPagesSnaps
 
 export const useLaterPage = (sessionID: string, callID: string): LaterPage | undefined => (
   useLaterPagesStore((state) => (sessionID ? state.bySession.get(sessionID)?.find((page) => page.callID === callID) : undefined))
+);
+
+export const useOpenLaterPages = (sessionID: string): readonly LaterPage[] => (
+  useLaterPagesStore(useShallow((state) => (state.bySession.get(sessionID) ?? []).filter((page) => page.status === 'open')))
 );
 
 export const resetLaterPagesForRuntimeSwitch = (): void => {

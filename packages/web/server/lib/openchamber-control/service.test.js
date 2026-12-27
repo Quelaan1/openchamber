@@ -2022,6 +2022,41 @@ describe('render.page with answerLater', () => {
     await fs.rm(dataDir, { recursive: true, force: true });
   });
 
+  it('asks a lead\'s question once, serves its page to the Overview, and lets the lead withdraw it', async () => {
+    const { laterPages, dataDir } = await createLater();
+    const { service, client } = createService({ laterPages });
+    client.session.get.mockResolvedValue({ id: 'ses_1', metadata: { openchamber: { lead: { at: 1 } } } });
+    const lead = { ...call, contextMessageId: 'msg_1' };
+
+    await expect(service.execute('render.page', { html: page, title: 'Pick a layout', awaitAnswer: true }, '/repo', lead))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('answerLater: true') });
+    await expect(service.execute('render.page', ask, '/repo', lead)).resolves.toMatchObject({ id: 'call_1', stillOpen: [] });
+    await expect(laterPages.source('ses_1', 'call_1')).resolves.toEqual({ messageId: 'msg_1', title: 'Pick a layout', field: 'html', content: page });
+
+    await expect(service.execute('render.page', { ...ask, html: '<!doctype html><p>Again</p>', title: 'Pick a  layout?' }, '/repo', { ...lead, contextCallId: 'call_2' }))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('call_1') });
+    await expect(service.execute('render.page', { ...ask, html: '<!doctype html><p>Colour?</p>', title: 'Pick a colour' }, '/repo', { ...lead, contextCallId: 'call_3' }))
+      .resolves.toMatchObject({ stillOpen: [{ id: 'call_1', title: 'Pick a layout' }] });
+
+    await expect(laterPages.withdraw('ses_1', 'call_1')).resolves.toBe(true);
+    await expect(laterPages.withdraw('ses_1', 'call_1')).resolves.toBe(false);
+    await expect(laterPages.source('ses_1', 'call_1')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(service.execute('render.page', ask, '/repo', { ...lead, contextCallId: 'call_4' })).resolves.toMatchObject({ shown: true });
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+
+  it('finds the page of a question asked before the update in its chat', async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'oc-control-later-'));
+    const tool = { type: 'tool', id: 'call_1', name: 'openchamber_render', state: { status: 'completed', input: ask } };
+    const fetchImpl = vi.fn(async (url) => Response.json(new URL(url).searchParams.has('cursor')
+      ? { data: [{ id: 'msg_old', type: 'assistant', content: [tool] }], cursor: {} }
+      : { data: [{ id: 'msg_new', type: 'user', text: 'Hi' }], cursor: { next: 'older' } }));
+    const laterPages = createLaterPages({ dataDir, buildOpenCodeUrl: (at) => `http://opencode${at}`, getOpenCodeAuthHeaders: () => ({}), fetchImpl, warn: () => {} });
+    await laterPages.open({ sessionId: 'ses_1', callId: 'call_1', title: 'Pick a layout', field: 'html' });
+    await expect(laterPages.source('ses_1', 'call_1')).resolves.toMatchObject({ messageId: 'msg_old', content: page });
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+
   it('returns at once and keeps the page open past the end of the turn', async () => {
     const { laterPages, posts, dataDir } = await createLater();
     const onPageWaitChange = vi.fn();
@@ -2034,7 +2069,7 @@ describe('render.page with answerLater', () => {
     // Not a wait: the session never reads as waiting for the user.
     expect(onPageWaitChange).not.toHaveBeenCalled();
     service.releaseAnswerWaits('ses_1');
-    expect(laterPages.snapshot().pages).toEqual([{ sessionID: 'ses_1', callID: 'call_1', status: 'open' }]);
+    expect(laterPages.snapshot().pages).toEqual([{ sessionID: 'ses_1', callID: 'call_1', status: 'open', title: 'Pick a layout', at: expect.any(Number) }]);
 
     await expect(service.answerPage({ sessionId: 'ses_1', callId: 'call_1', summary: 'Layout B', data: { layout: 'b' } }))
       .resolves.toEqual({ answered: true });

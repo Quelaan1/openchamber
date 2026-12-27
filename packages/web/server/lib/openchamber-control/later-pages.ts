@@ -7,7 +7,8 @@ import { createMessageId, escapeAttribute } from '../dispatch-results/runtime.js
 import { createHubSubscription } from '../event-stream/hub-subscription.js';
 import { formatSyntheticConflictWarning, sendSyntheticWithConflictRecovery } from '../opencode/synthetic-conflict.js';
 import { OpenChamberControlError, controlErrorFields } from './error.js';
-import { readPageAnswer } from './render-page.js';
+import { readPageAnswer, RENDER_PAGE_FALLBACK_TITLE } from './render-page.js';
+import { fetchMessage, renderPageContent } from '../markdown-image-grants/routes.js';
 import { pageAsksPatch } from '../session-asks/metadata.js';
 import type { MetadataDecider } from '../openchamber-sessions/session-metadata-store.js';
 import type { PrWatchEventHub } from '../pr-watch/runtime.js';
@@ -22,6 +23,9 @@ const RETRY_MAX_DELAY_MS = 60_000;
 const MAX_DELIVERY_FAILURES = 8;
 const SLOW_RETRY_MS = 5 * 60_000;
 const FETCH_TIMEOUT_MS = 15_000;
+const MESSAGES_PER_READ = 50;
+const MAX_MESSAGE_READS = 200;
+const LONGEST_CALL_MS = 6 * 60 * 60_000;
 export const LATER_PAGE_ANSWER_SOURCE = 'openchamber-page-answer';
 
 const answerSchema = z.union([
@@ -40,6 +44,11 @@ const pageSchema = z.object({
   answer: answerSchema.nullable(),
   answeredAt: z.number().finite().nonnegative().nullable(),
   messageID: z.string().nullable(),
+  shownIn: z.string().optional().catch(undefined),
+});
+const messagesSchema = z.object({
+  data: z.array(z.looseObject({ id: z.string(), time: z.looseObject({ created: z.number().optional() }).optional().catch(undefined) })),
+  cursor: z.object({ next: z.string().nullish() }).nullish(),
 });
 const storedFileSchema = z.object({ revision: z.number().int().nonnegative().optional(), pages: z.array(z.unknown()) });
 const deletedEventSchema = z.object({ type: z.literal('session.deleted'), properties: z.object({ sessionID: z.string().min(1) }) });
@@ -56,13 +65,20 @@ export interface LaterPageInput {
   question?: string;
   questionCaptured?: z.infer<typeof pageSchema>['questionCaptured'];
   directory?: string | null | undefined;
+  messageId?: string | null | undefined;
+  content?: string;
+  refuseRepeat?: boolean;
 }
+
+export interface OpenQuestion { id: string; title: string }
 
 interface PublicLaterPage {
   sessionID: string;
   callID: string;
   status: string | undefined;
   undelivered?: boolean;
+  title?: string;
+  at?: number;
 }
 
 export interface LaterPagesOptions {
@@ -87,6 +103,11 @@ const parse = <Value>(schema: z.ZodType<Value>, value: z.input<z.ZodType<Value>>
 };
 
 const keyOf = (sessionId: string, callId: string) => `${sessionId}\u0000${callId}`;
+const sameText = (text: string) => text.toLowerCase().replace(/[\s\p{P}]+/gu, ' ').trim();
+const asksTheSame = (page: LaterPage, input: LaterPageInput) => (
+  (page.title !== RENDER_PAGE_FALLBACK_TITLE && sameText(page.title) !== '' && sameText(page.title) === sameText(input.title))
+  || (sameText(page.question) !== '' && sameText(page.question) === sameText(input.question ?? ''))
+);
 const retryDelay = (failures: number) => Math.min(RETRY_BASE_DELAY_MS * 2 ** Math.max(failures - 1, 0), RETRY_MAX_DELAY_MS);
 const envelopeJson = (value: { title: string; page: string; questionCaptured?: string | undefined; summary?: string | undefined; data?: unknown; errors?: string[] }) => JSON.stringify(value).replace(/</g, '\\u003c');
 
@@ -133,6 +154,7 @@ const buildLaterAnswerMessage = (page: LaterPage) => {
 const toPublicPage = (page: LaterPage, undelivered: boolean) => {
   const { answer } = page;
   const known: PublicLaterPage = { sessionID: page.sessionId, callID: page.callId, status: !answer ? 'open' : answer.answered ? 'answered' : answer.reason };
+  if (!answer) Object.assign(known, { title: page.title, at: page.openedAt });
   if (undelivered) known.undelivered = true;
   return answer?.answered ? { ...known, summary: answer.summary, data: answer.data } : known;
 };
@@ -163,9 +185,11 @@ export function createLaterPages({
   const delivering = new Set<string>();
   const deliveryFailures = new Map<string, number>();
   const undeliveredPages = new WeakSet<LaterPage>();
+  const contents = new Map<string, string>();
   const rotatedConflicts = new WeakSet<LaterPage>();
 
   const pagesOf = (sessionId: string) => Array.from(pages.values()).filter((page) => page.sessionId === sessionId);
+  const openQuestions = (sessionId: string): OpenQuestion[] => pagesOf(sessionId).filter((page) => !page.answer).map(({ callId, title }) => ({ id: callId, title }));
   const publicPage = (page: LaterPage) => toPublicPage(page, Boolean(page.messageID) && undeliveredPages.has(page));
 
   const readFile = async () => {
@@ -265,20 +289,27 @@ export function createLaterPages({
 
   const snapshot = (sessionId?: string) => ({ revision, pages: Array.from(sessionId ? pagesOf(sessionId) : pages.values(), publicPage) });
 
-  const open = async ({ sessionId, callId, title, field, question = '', questionCaptured, directory }: LaterPageInput) => {
+  const open = async (input: LaterPageInput) => {
+    const { sessionId, callId, title, field, question = '', questionCaptured, directory, messageId, content, refuseRepeat = false } = input;
     const key = keyOf(sessionId, callId);
     try {
       await mutate(() => {
         if (pages.has(key)) throw new OpenChamberControlError('This call already shows a page', 409);
+        const repeated = refuseRepeat ? pagesOf(sessionId).find((page) => !page.answer && asksTheSame(page, input)) : undefined;
+        if (repeated) {
+          throw new OpenChamberControlError(`This question is already open in the user's Overview: "${repeated.title}" (id ${repeated.callId}). It stays there until they answer, so never ask it again. Only if the question itself changed: withdraw the old one with lead.digest { questions: [{ id: "${repeated.callId}", close: true }] }, then show the new page. Nothing was shown.`, 409);
+        }
         const values = Array.from(pages.values());
         const evicted = values.length >= MAX_PAGES ? values.find((page) => page.answer && !page.messageID) : undefined;
         if (values.length >= MAX_PAGES && !evicted) {
           throw new OpenChamberControlError(`${MAX_PAGES} pages already wait for a later answer; ask in text`, 409);
         }
         if (evicted) pages.delete(keyOf(evicted.sessionId, evicted.callId));
-        pages.set(key, { sessionId, callId, directory: directory || null, title, field, question, ...(questionCaptured && { questionCaptured }), openedAt: now(), answer: null, answeredAt: null, messageID: null });
+        pages.set(key, { sessionId, callId, directory: directory || null, title, field, question, ...(questionCaptured && { questionCaptured }), openedAt: now(), answer: null, answeredAt: null, messageID: null, ...(messageId && { shownIn: messageId }) });
+        if (content !== undefined) contents.set(key, content);
         return () => {
           pages.delete(key);
+          contents.delete(key);
           if (evicted) pages.set(keyOf(evicted.sessionId, evicted.callId), evicted);
         };
       }, [sessionId]);
@@ -311,9 +342,71 @@ export function createLaterPages({
       throw new OpenChamberControlError(`OpenChamber could not save the answer, so the page stays open: ${controlErrorFields(error)?.message ?? error}`, 500);
     }
     if (!changed) throw new OpenChamberControlError('This page is no longer waiting for an answer', 404);
+    contents.delete(key);
     void recordAsks(sessionId);
     arm(key, 0);
     return { answered: given.answered };
+  };
+
+  const withdraw = async (sessionId: string, callId: string) => {
+    const key = keyOf(sessionId, callId);
+    const changed = await mutate(() => {
+      const page = pages.get(key);
+      if (!page || page.answer) return null;
+      pages.delete(key);
+      return () => pages.set(key, page);
+    }, [sessionId]);
+    if (!changed) return false;
+    contents.delete(key);
+    await recordAsks(sessionId);
+    return true;
+  };
+
+  const findShownIn = async (page: LaterPage) => {
+    let cursor: string | null | undefined;
+    for (let read = 0; read < MAX_MESSAGE_READS; read += 1) {
+      const url = new URL(buildOpenCodeUrl(`/api/session/${encodeURIComponent(page.sessionId)}/message`, ''));
+      url.searchParams.set('limit', String(MESSAGES_PER_READ));
+      if (cursor) url.searchParams.set('cursor', cursor);
+      else url.searchParams.set('order', 'desc');
+      const response = await fetchImpl(url, { headers: { Accept: 'application/json', ...getOpenCodeAuthHeaders() }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      if (!response.ok) throw new OpenChamberControlError(`OpenCode answered ${response.status}`, 502);
+      const messages = messagesSchema.parse(await response.json());
+      for (const message of messages.data) {
+        const content = renderPageContent(JSON.parse(JSON.stringify(message)), page.callId, page.field);
+        if (content !== null) return { messageId: message.id, content };
+        if ((message.time?.created ?? page.openedAt) < page.openedAt - LONGEST_CALL_MS) return null;
+      }
+      cursor = messages.cursor?.next;
+      if (!cursor) return null;
+    }
+    return null;
+  };
+
+  const source = async (sessionId: string, callId: string) => {
+    await load();
+    const key = keyOf(sessionId, callId);
+    const page = pages.get(key);
+    if (!page) throw new OpenChamberControlError('This question is no longer open', 404);
+    const shown = (messageId: string, content: string) => ({ messageId, title: page.title, field: page.field, content });
+    const kept = contents.get(key);
+    if (page.shownIn && kept !== undefined) return shown(page.shownIn, kept);
+    if (page.shownIn) {
+      const message = await fetchMessage({ sessionId, messageId: page.shownIn, directory: page.directory ?? '', buildOpenCodeUrl: (route, prefix) => String(buildOpenCodeUrl(route, prefix)), getOpenCodeAuthHeaders });
+      const content = message && renderPageContent(message, callId, page.field);
+      if (content) return shown(page.shownIn, content);
+    }
+    const found = await findShownIn(page);
+    if (!found) throw new OpenChamberControlError('The page of this question was not found in its chat', 404);
+    await mutate(() => {
+      if (pages.get(key) !== page || page.shownIn === found.messageId) return null;
+      const previous = page.shownIn;
+      page.shownIn = found.messageId;
+      return () => {
+        page.shownIn = previous;
+      };
+    }, []).catch(() => undefined);
+    return shown(found.messageId, found.content);
   };
 
   const arm = (key: string, delayMs: number) => {
@@ -445,7 +538,10 @@ export function createLaterPages({
     void mutate(() => {
       const gone = pagesOf(sessionID);
       if (gone.length === 0) return null;
-      for (const page of gone) pages.delete(keyOf(page.sessionId, page.callId));
+      for (const page of gone) {
+        pages.delete(keyOf(page.sessionId, page.callId));
+        contents.delete(keyOf(page.sessionId, page.callId));
+      }
       return () => {
         for (const page of gone) pages.set(keyOf(page.sessionId, page.callId), page);
       };
@@ -472,5 +568,5 @@ export function createLaterPages({
     deliveryTimers.clear();
   };
 
-  return { load, snapshot, open, answer, processPayload, start, stop, flush: () => writePromise };
+  return { load, snapshot, open, openQuestions, withdraw, source, answer, processPayload, start, stop, flush: () => writePromise };
 }
