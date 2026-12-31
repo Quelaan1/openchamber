@@ -107,7 +107,7 @@ test('team messages share the open queue and stay in place through both stages o
       busy: null, failed: false, settingsOpen: false, setSettingsOpen: () => {}, reload: () => {}, run: async () => {},
     };
     return render(<LeadScope directory="/repo" sessionId={sessionId} overview={overview} summaryTab={false}
-      news={[]} count={0} questions={null} send={null}>{null}</LeadScope>);
+      news={[]} count={0} laterCount={0} questions={null} send={null}>{null}</LeadScope>);
   };
   await show(1);
   await click(host.querySelector('[data-lead-pool]') ?? undefined);

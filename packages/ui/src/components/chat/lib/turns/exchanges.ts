@@ -23,7 +23,7 @@ export interface ExchangePlan {
 
 export const isUserReply = (turn: TurnRecord): boolean => {
     const notice = readSessionNotice(turn.userMessage.info);
-    return notice?.kind === 'lead-answer' || (notice?.kind === 'page-answer' && notice.outcome !== 'ui-not-drawn');
+    return notice?.kind === 'lead-answer' || (notice?.kind === 'page-answer' && (notice.outcome === 'answered' || notice.outcome === 'declined'));
 };
 
 const keepsContentInView = (turn: TurnRecord): boolean => (

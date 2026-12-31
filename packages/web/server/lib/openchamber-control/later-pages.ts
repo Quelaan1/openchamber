@@ -9,7 +9,7 @@ import { formatSyntheticConflictWarning, sendSyntheticWithConflictRecovery } fro
 import { OpenChamberControlError, controlErrorFields } from './error.js';
 import { readPageAnswer, RENDER_PAGE_FALLBACK_TITLE } from './render-page.js';
 import { fetchMessage, renderPageContent } from '../markdown-image-grants/routes.js';
-import { pageAsksPatch } from '../session-asks/metadata.js';
+import { pageAsksPatch, withdrawLaterRefusal } from '../session-asks/metadata.js';
 import type { MetadataDecider } from '../openchamber-sessions/session-metadata-store.js';
 import type { PrWatchEventHub } from '../pr-watch/runtime.js';
 import type { DispatchResultsOptions } from '../dispatch-results/runtime.js';
@@ -45,6 +45,7 @@ const pageSchema = z.object({
   answeredAt: z.number().finite().nonnegative().nullable(),
   messageID: z.string().nullable(),
   shownIn: z.string().optional().catch(undefined),
+  laterAt: z.number().finite().nonnegative().optional().catch(undefined),
 });
 const messagesSchema = z.object({
   data: z.array(z.looseObject({ id: z.string(), time: z.looseObject({ created: z.number().optional() }).optional().catch(undefined) })),
@@ -70,7 +71,7 @@ export interface LaterPageInput {
   refuseRepeat?: boolean;
 }
 
-export interface OpenQuestion { id: string; title: string }
+export interface OpenQuestion { id: string; title: string; later?: true }
 
 interface PublicLaterPage {
   sessionID: string;
@@ -79,6 +80,7 @@ interface PublicLaterPage {
   undelivered?: boolean;
   title?: string;
   at?: number;
+  later?: true;
 }
 
 export interface LaterPagesOptions {
@@ -113,10 +115,15 @@ const envelopeJson = (value: { title: string; page: string; questionCaptured?: s
 
 const buildLaterAnswerMessage = (page: LaterPage) => {
   const { answer } = page;
-  if (answer === null) throw new TypeError("Cannot read properties of null (reading 'answered')");
   const title = page.title || 'Page';
   const shown = { title, page: page.question ?? '', ...(page.questionCaptured && { questionCaptured: page.questionCaptured }) };
-  const [lead, fields, close] = answer.answered
+  const [lead, fields, close] = answer === null
+    ? [
+      'The user moved a question you asked earlier with answerLater to "Later" in their Overview. This is not an answer.',
+      shown,
+      "They answer it when they are free, which can take long, and the answer reaches you as a message. Only the user can move it out of Later: don't ask it again, withdraw it, remind them of it or choose for them. Go on with what does not depend on it and leave the rest waiting. This needs no reply.",
+    ]
+    : answer.answered
     ? [
       'The user answered a page you showed earlier with answerLater. summary is their choice in words, data is what the page sent.',
       { ...shown, summary: answer.summary, data: answer.data },
@@ -135,7 +142,7 @@ const buildLaterAnswerMessage = (page: LaterPage) => {
           { ...shown, errors: answer.errors ?? [] },
           'Fix the program from the errors and show it again.',
         ];
-  const outcome = answer.answered ? 'answered' : answer.reason;
+  const outcome = answer === null ? 'later' : answer.answered ? 'answered' : answer.reason;
   const excerpt = shown.questionCaptured
     ? ` page may be only part of what the user saw (questionCaptured: static-text means text the page's scripts wrote is missing, truncated that it was cut, none that no text was found), so don't assume what it asked beyond it.`
     : '';
@@ -146,7 +153,7 @@ const buildLaterAnswerMessage = (page: LaterPage) => {
   ];
   return {
     text: `<openchamber-page-answer call="${escapeAttribute(page.callId)}" outcome="${outcome}">\n${lines.join('\n')}\n</openchamber-page-answer>`,
-    description: answer.answered ? `${title}: ${answer.summary.split('\n')[0]?.slice(0, 160)}` : `${title}: ${outcome === 'declined' ? 'declined' : 'could not be drawn'}`,
+    description: answer?.answered ? `${title}: ${answer.summary.split('\n')[0]?.slice(0, 160)}` : `${title}: ${outcome === 'later' ? 'moved to Later' : outcome === 'declined' ? 'declined' : 'could not be drawn'}`,
     metadata: { source: LATER_PAGE_ANSWER_SOURCE, callId: page.callId, title, outcome },
   };
 };
@@ -155,6 +162,7 @@ const toPublicPage = (page: LaterPage, undelivered: boolean) => {
   const { answer } = page;
   const known: PublicLaterPage = { sessionID: page.sessionId, callID: page.callId, status: !answer ? 'open' : answer.answered ? 'answered' : answer.reason };
   if (!answer) Object.assign(known, { title: page.title, at: page.openedAt });
+  if (page.laterAt !== undefined) known.later = true;
   if (undelivered) known.undelivered = true;
   return answer?.answered ? { ...known, summary: answer.summary, data: answer.data } : known;
 };
@@ -189,8 +197,8 @@ export function createLaterPages({
   const rotatedConflicts = new WeakSet<LaterPage>();
 
   const pagesOf = (sessionId: string) => Array.from(pages.values()).filter((page) => page.sessionId === sessionId);
-  const openQuestions = (sessionId: string): OpenQuestion[] => pagesOf(sessionId).filter((page) => !page.answer).map(({ callId, title }) => ({ id: callId, title }));
-  const publicPage = (page: LaterPage) => toPublicPage(page, Boolean(page.messageID) && undeliveredPages.has(page));
+  const openQuestions = (sessionId: string): OpenQuestion[] => pagesOf(sessionId).filter((page) => !page.answer).map(({ callId, title, laterAt }) => ({ id: callId, title, ...(laterAt !== undefined && { later: true as const }) }));
+  const publicPage = (page: LaterPage) => toPublicPage(page, Boolean(page.answer && page.messageID) && undeliveredPages.has(page));
 
   const readFile = async () => {
     let raw;
@@ -253,7 +261,7 @@ export function createLaterPages({
   const recordAsks = async (sessionId: string) => {
     const directory = pagesOf(sessionId).at(-1)?.directory ?? undefined;
     await updateMetadata?.(sessionId, (metadata) => pageAsksPatch(metadata, pagesOf(sessionId)
-      .filter((page) => !page.answer)
+      .filter((page) => !page.answer && page.laterAt === undefined)
       .map(({ callId, title, openedAt }) => ({ id: callId, title: title || 'Page', at: openedAt }))), { directory })
       .catch((error) => warn('[render.page] failed to mark the open question on its session:', controlErrorFields(error)?.message ?? error));
   };
@@ -296,6 +304,9 @@ export function createLaterPages({
       await mutate(() => {
         if (pages.has(key)) throw new OpenChamberControlError('This call already shows a page', 409);
         const repeated = refuseRepeat ? pagesOf(sessionId).find((page) => !page.answer && asksTheSame(page, input)) : undefined;
+        if (repeated?.laterAt !== undefined) {
+          throw new OpenChamberControlError(`The user moved this question to Later: "${repeated.title}" (id ${repeated.callId}). They answer it when they are free, and only they can move it back, so never ask it again. If yours is a different question, give the page a title that names it. Nothing was shown.`, 409);
+        }
         if (repeated) {
           throw new OpenChamberControlError(`This question is already open in the user's Overview: "${repeated.title}" (id ${repeated.callId}). It stays there until they answer, so never ask it again. Only if the question itself changed: withdraw the old one with lead.digest { questions: [{ id: "${repeated.callId}", close: true }] }, then show the new page. If yours is a different question, give the page a title that names it. Nothing was shown.`, 409);
         }
@@ -320,6 +331,41 @@ export function createLaterPages({
     void recordAsks(sessionId);
   };
 
+  const startFreshDelivery = (key: string, page: LaterPage) => {
+    deliveryFailures.delete(key);
+    undeliveredPages.delete(page);
+    rotatedConflicts.delete(page);
+  };
+
+  const setLater = async (sessionId: string, callId: string, later: boolean) => {
+    const key = keyOf(sessionId, callId);
+    await load();
+    let changed;
+    try {
+      changed = await mutate(() => {
+        const page = pages.get(key);
+        if (!page || page.answer) throw new OpenChamberControlError('This question is no longer open', 404);
+        if ((page.laterAt !== undefined) === later) return null;
+        const { laterAt, messageID } = page;
+        page.laterAt = later ? now() : undefined;
+        page.messageID = later ? createMessageId(now()) : null;
+        startFreshDelivery(key, page);
+        return () => {
+          page.laterAt = laterAt;
+          page.messageID = messageID;
+        };
+      }, [sessionId]);
+    } catch (error) {
+      if (error instanceof OpenChamberControlError) throw error;
+      throw new OpenChamberControlError(`OpenChamber could not save the move, so the question stays where it was: ${controlErrorFields(error)?.message ?? error}`, 500);
+    }
+    if (changed) {
+      void recordAsks(sessionId);
+      if (later) arm(key, 0);
+    }
+    return { later };
+  };
+
   const answer = async (input: Parameters<typeof readPageAnswer>[0]) => {
     const { sessionId, callId, answer: given } = readPageAnswer(input);
     const key = keyOf(sessionId, callId);
@@ -329,13 +375,15 @@ export function createLaterPages({
       changed = await mutate(() => {
         const page = pages.get(key);
         if (!page || page.answer) return null;
+        const pendingNotice = page.messageID;
         page.answer = given;
         page.answeredAt = now();
         page.messageID = messageID;
+        startFreshDelivery(key, page);
         return () => {
           page.answer = null;
           page.answeredAt = null;
-          page.messageID = null;
+          page.messageID = pendingNotice;
         };
       }, [sessionId]);
     } catch (error) {
@@ -353,6 +401,7 @@ export function createLaterPages({
     const changed = await mutate(() => {
       const page = pages.get(key);
       if (!page || page.answer) return null;
+      if (page.laterAt !== undefined) throw new OpenChamberControlError(withdrawLaterRefusal([page.title]), 409);
       pages.delete(key);
       return () => pages.set(key, page);
     }, [sessionId]);
@@ -421,9 +470,8 @@ export function createLaterPages({
     deliveryTimers.set(key, timer);
   };
 
-  const markDelivered = (page: LaterPage) => mutate(() => {
-    if (pages.get(keyOf(page.sessionId, page.callId)) !== page || !page.messageID) return null;
-    const { messageID } = page;
+  const markDelivered = (page: LaterPage, messageID: string) => mutate(() => {
+    if (pages.get(keyOf(page.sessionId, page.callId)) !== page || page.messageID !== messageID) return null;
     page.messageID = null;
     return () => {
       page.messageID = messageID;
@@ -473,6 +521,7 @@ export function createLaterPages({
     }
     if (delivering.has(key)) return;
     delivering.add(key);
+    let sending = page.messageID;
     try {
       const archive = await readArchive(page.sessionId);
       if (stopped || !hub.isConnected()) return;
@@ -480,6 +529,8 @@ export function createLaterPages({
         retry(key, page, 'the archive state of the session could not be read');
         return;
       }
+      if (pages.get(key) !== page || !page.messageID) return;
+      sending = page.messageID;
       const message = buildLaterAnswerMessage(page);
       const sendAnswer = async (id: string) => {
         const response = await fetchImpl(buildOpenCodeUrl(`/api/session/${encodeURIComponent(page.sessionId)}/synthetic`, ''), {
@@ -492,15 +543,18 @@ export function createLaterPages({
         if (!response.ok) throw Object.assign(new Error(`OpenCode answered ${response.status}`), { status: response.status });
       };
       try {
-        const outcome = await sendSyntheticWithConflictRecovery(page.messageID, {
+        const outcome = await sendSyntheticWithConflictRecovery(sending, {
           now,
-          isCurrent: () => !stopped && pages.get(key) === page,
+          isCurrent: () => !stopped && pages.get(key) === page && page.messageID === sending,
           send: sendAnswer,
           rotateId: rotatedConflicts.has(page)
             ? undefined
             : async (conflictingId) => {
               const replacement = await rotateMessageId(key, page, conflictingId);
-              if (replacement) rotatedConflicts.add(page);
+              if (replacement) {
+                rotatedConflicts.add(page);
+                sending = replacement;
+              }
               return replacement;
             },
           onConflict: (event) => warn(formatSyntheticConflictWarning('render.page', { sessionID: page.sessionId, entityId: page.callId }, event)),
@@ -515,13 +569,14 @@ export function createLaterPages({
       }
       deliveryFailures.delete(key);
       try {
-        await markDelivered(page);
+        await markDelivered(page, sending);
         undeliveredPages.delete(page);
       } catch (error) {
         retry(key, page, `the delivery could not be saved: ${controlErrorFields(error)?.message ?? error}`);
       }
     } finally {
       delivering.delete(key);
+      if (pages.get(key) === page && page.messageID && page.messageID !== sending) arm(key, 0);
     }
   }
 
@@ -568,5 +623,5 @@ export function createLaterPages({
     deliveryTimers.clear();
   };
 
-  return { load, snapshot, open, openQuestions, withdraw, source, answer, processPayload, start, stop, flush: () => writePromise };
+  return { load, snapshot, open, openQuestions, withdraw, setLater, source, answer, processPayload, start, stop, flush: () => writePromise };
 }

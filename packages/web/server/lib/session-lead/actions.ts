@@ -14,6 +14,7 @@ import type { createLeadOverview, OverviewLocale } from './overview.js';
 import type { createStrategy } from './strategy.js';
 import type { createTeamStatus } from './team-status.js';
 import type { createPoolStore } from '../pools/store.js';
+import { withdrawLaterRefusal } from '../session-asks/metadata.js';
 import { createKeyedSerializer } from '../shared/keyed-serializer.js';
 
 type Projection = ReturnType<ReturnType<typeof createLeadOverview>['overview']> & {
@@ -52,7 +53,7 @@ type LeadActionInput = Pick<ControlInput, 'compact' | 'locale' | 'poolId' | 'key
 
 export interface QuestionPages {
   load: () => Promise<void>;
-  openQuestions: (sessionId: string) => { id: string; title: string }[];
+  openQuestions: (sessionId: string) => { id: string; title: string; later?: true }[];
   withdraw: (sessionId: string, id: string) => Promise<boolean>;
 }
 
@@ -65,7 +66,7 @@ type SavedDigest = {
   questions: string[];
   tracks: string[];
   news: number;
-  openQuestions?: { id: string; title: string }[];
+  openQuestions?: { id: string; title: string; later?: true }[];
   stillActive?: { id: string; title: string; line: string }[];
   answeredRemoved?: string[];
   droppedFromSuggestions?: string[];
@@ -207,8 +208,11 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
       return reports?.length ? { ...result, reports } : result;
     }
     const parsed = parseDigestInput(fields.data);
-    const onPages = new Set(pages?.openQuestions(session.id).map(({ id }) => id));
+    const asking = pages?.openQuestions(session.id) ?? [];
+    const onPages = new Set(asking.map(({ id }) => id));
     const withdrawn = 'error' in parsed ? [] : parsed.changes.questions.filter((change) => 'close' in change && onPages.has(change.id)).map(({ id }) => id);
+    const setAside = asking.filter(({ id, later }) => later && withdrawn.includes(id));
+    if (setAside.length > 0) throw createError(withdrawLaterRefusal(setAside.map(({ title }) => title)), 409);
     if (pages && withdrawn.length > 0 && !('error' in parsed) && parsed.changes.questions.length === withdrawn.length
       && parsed.changes.tracks.length === 0 && parsed.changes.news.length === 0 && parsed.changes.suggestions === null) {
       for (const id of withdrawn) await pages.withdraw(session.id, id);

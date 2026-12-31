@@ -85,6 +85,7 @@ export function sessionNoticeLine(notice: SessionNotice, t: ReturnType<typeof us
         case 'page-answer': {
             const title = notice.outcome === 'answered' ? t('chat.sessionNotice.pageAnswer.answered', { title: notice.title, summary: notice.summary })
                 : notice.outcome === 'declined' ? t('chat.sessionNotice.pageAnswer.declined', { title: notice.title })
+                : notice.outcome === 'later' ? t('chat.sessionNotice.pageAnswer.later', { title: notice.title })
                 : t('chat.sessionNotice.pageAnswer.notDrawn', { title: notice.title });
             if (!notice.details) return { mode: 'plain', icon: 'survey', title };
             const failed = notice.outcome === 'ui-not-drawn';

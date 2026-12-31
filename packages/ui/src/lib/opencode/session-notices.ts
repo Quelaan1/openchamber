@@ -37,7 +37,7 @@ const extensionWaitNoticeSchema = z.object({
 
 type ExtensionWaitNotice = z.infer<typeof extensionWaitNoticeSchema>
 
-const pageAnswerOutcomeSchema = z.enum(["answered", "declined", "ui-not-drawn"])
+const pageAnswerOutcomeSchema = z.enum(["answered", "declined", "ui-not-drawn", "later"])
 
 const pageAnswerNoticeSchema = z.object({
   kind: z.literal("page-answer"),

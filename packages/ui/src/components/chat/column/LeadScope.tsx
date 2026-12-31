@@ -66,10 +66,10 @@ export function LeadScope(props: React.ComponentProps<typeof LeadPages>) {
   return <LeadPages key={JSON.stringify([props.directory, props.sessionId])} {...props} />;
 }
 
-function LeadPages({ overview, sessionId, directory, onNavigate, count, questions, send, children, news, summaryTab }: {
+function LeadPages({ overview, sessionId, directory, onNavigate, count, laterCount, questions, send, children, news, summaryTab }: {
   directory: string;
   summaryTab: boolean;
-  overview: OverviewState; sessionId: string; onNavigate?: () => void; count: number; news: { text: string; at: number }[];
+  overview: OverviewState; sessionId: string; onNavigate?: () => void; count: number; laterCount: number; news: { text: string; at: number }[];
   questions: React.ReactNode; send: React.ReactNode; children: React.ReactNode;
 }) {
   const { t } = useI18n();
@@ -94,7 +94,7 @@ function LeadPages({ overview, sessionId, directory, onNavigate, count, question
   const pools = overview.data?.pools ?? [];
   const direction = section && 'id' in section ? directions.find((item) => item.id === section.id) : undefined;
   const { detail, failed } = useDirection(sessionId, directory, direction?.id, overview.data);
-  const needs = selection === 'questions' && count > 0;
+  const needs = selection === 'questions' && count + laterCount > 0;
   const stats = direction?.stats ?? overview.data?.stats;
   const brief = selection === 'brief';
   const scopeKey = squads ? 'squads' : direction ? `direction:${direction.id}` : needs ? 'questions' : brief ? 'brief' : 'overview';
@@ -120,9 +120,10 @@ function LeadPages({ overview, sessionId, directory, onNavigate, count, question
                 <Icon name="group" className="size-3.5 shrink-0" />{t('lead.squad.title')}
                 <span className="ms-auto tabular-nums">{pools.length}</span>
               </button> : null}
-              {count > 0 ? <button type="button" onClick={() => select('questions')} aria-current={needs ? 'page' : undefined} className={row}>
-                <Icon name="question" className="size-3.5 shrink-0 text-status-warning" />
-                {t('chat.leadDigest.needsYou')}<span className="ms-auto text-status-warning">{count}</span>
+              {count + laterCount > 0 ? <button type="button" onClick={() => select('questions')} aria-current={needs ? 'page' : undefined} className={row}>
+                <Icon name="question" className={cn('size-3.5 shrink-0', count > 0 && 'text-status-warning')} />
+                {t(count > 0 ? 'chat.leadDigest.needsYou' : 'chat.leadDigest.later')}
+                <span className={cn('ms-auto tabular-nums', count > 0 && 'text-status-warning')}>{count || laterCount}</span>
               </button> : null}
             </div>
             <Directions directions={directions} select={select} selected={direction?.id} list />

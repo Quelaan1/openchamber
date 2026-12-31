@@ -232,6 +232,13 @@ constructor retains its existing `Object.assign` behavior.
   in memory only. A lead gets `409` for a page with the title or question of
   one still open in its session, and for `awaitAnswer`; its result carries
   `id` and `stillOpen`. `lead.digest` with `{ id, close: true }` withdraws one.
+  The user can set an open page aside with "Move to Later" in the Overview:
+  `POST /api/openchamber/render/later` with `{ sessionId, callId, later }`. The
+  page keeps `laterAt`, leaves `asks.pages` (so every waiting mark goes) and
+  stays answerable. The lead gets one message about it through the delivery
+  below, with `outcome="later"`; moving it back before that lands cancels it
+  and sends nothing. An answer given meanwhile replaces the message. No agent
+  action moves a page, and withdrawing or repeating one in Later is a `409`.
   With `answerLater` (exclusive with `awaitAnswer`, `400` together, and
   needing a call id like a wait) the call returns at once with
   `answerLater: true` and a note that the answer comes later, after
@@ -292,7 +299,7 @@ constructor retains its existing `Object.assign` behavior.
   evicted (`409`). `GET /api/openchamber/render/later` answers
   `{ revision, pages[] }` (`sessionID`, `callID`, `status` `open`,
   `answered`, `declined` or `ui-not-drawn`, `summary` and `data` when
-  answered, `undelivered` while delivery fails); every change broadcasts `openchamber:render-later.updated`
+  answered, `later` once moved to Later, `undelivered` while delivery fails); every change broadcasts `openchamber:render-later.updated`
   `{ revision, sessionID, pages[] }`, and the chat reads it through
   `packages/ui/src/sync/later-pages.ts` (`usePageAsk`).
   Known limits: the OpenChamber server inside an isolated space refuses

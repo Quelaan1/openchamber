@@ -41,6 +41,7 @@ function OverviewQuestionLine({ part, title, directory, onShowPopup }: ChatPageP
     const [expanded, setExpanded] = React.useState(false);
     const ask = laterPageAsk(page);
     const waiting = ask.kind === 'waiting';
+    const later = waiting && page?.later === true;
     const openInOverview = () => {
         const { currentSessionId, setCurrentSession } = useSessionUIStore.getState();
         if (currentSessionId !== part.sessionID) void setCurrentSession(part.sessionID, directory ?? null);
@@ -56,10 +57,10 @@ function OverviewQuestionLine({ part, title, directory, onShowPopup }: ChatPageP
                 title={waiting ? openLabel : undefined}
                 onClick={() => (waiting ? openInOverview() : setExpanded((shown) => !shown))}
             >
-                <Icon name="question" className={cn('size-3.5 shrink-0', waiting ? 'text-status-warning' : 'text-muted-foreground')} />
+                <Icon name="question" className={cn('size-3.5 shrink-0', waiting && !later ? 'text-status-warning' : 'text-muted-foreground')} />
                 <span dir="auto" className="min-w-0 truncate text-foreground">{title || t('chat.htmlRender.untitled')}</span>
                 {waiting
-                    ? <span className="shrink-0 text-muted-foreground group-hover/question:text-foreground">· {openLabel}</span>
+                    ? <span className="shrink-0 text-muted-foreground group-hover/question:text-foreground">· {later ? t('chat.leadDigest.later') : openLabel}</span>
                     : <Icon name="arrow-down-s" className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-150', expanded && 'rotate-180')} />}
             </button>
             {waiting ? null : expanded

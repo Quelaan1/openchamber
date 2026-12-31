@@ -331,6 +331,10 @@ describe('lead actions', () => {
     const bare = await setup(LEAD, LEAD, undefined, true);
     await expect(bare.actions.execute('lead.digest', { questions: [{ id: 'call_2', close: true }] }, 'ses_lead', undefined, pages))
       .resolves.toMatchObject({ withdrawn: ['call_2'], openQuestions: [] });
+    open = [{ id: 'call_3', title: 'Font', later: true }];
+    await expect(actions.execute('lead.digest', { questions: [{ id: 'call_3', close: true }] }, 'ses_lead', undefined, pages))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Only they can take a question out of Later') });
+    expect(open).toHaveLength(1);
   });
 
   it('keeps the time a question was first asked when it is replaced', async () => {

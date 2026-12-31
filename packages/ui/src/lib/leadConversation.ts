@@ -30,7 +30,7 @@ export function leadInput(message: Message): 'human' | 'background' | undefined 
   if (answer && parseMetadata(uiBlockAnswerRecord, answer).success) return 'human';
   if (message.metadata?.openchamberLeadAnswer || source === 'openchamber-page-answer') {
     const notice = readSessionNotice(message);
-    if (notice?.kind === 'lead-answer' || (notice?.kind === 'page-answer' && notice.outcome !== 'ui-not-drawn')) return 'human';
+    if (notice?.kind === 'lead-answer' || (notice?.kind === 'page-answer' && (notice.outcome === 'answered' || notice.outcome === 'declined'))) return 'human';
   }
 }
 

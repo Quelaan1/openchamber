@@ -9,6 +9,7 @@ const laterPageSchema = z.object({
   summary: z.string().optional(),
   data: z.json().optional().catch(undefined),
   undelivered: z.literal(true).optional().catch(undefined),
+  later: z.literal(true).optional().catch(undefined),
   title: z.string().optional().catch(undefined),
   at: z.number().finite().optional().catch(undefined),
 });
@@ -72,8 +73,10 @@ export const useLaterPage = (sessionID: string, callID: string): LaterPage | und
 
 export const isOpenInOverview = (page: LaterPage): boolean => page.status === 'open' && page.at !== undefined;
 
-export const useOpenLaterPages = (sessionID: string): readonly LaterPage[] => (
-  useLaterPagesStore(useShallow((state) => (state.bySession.get(sessionID) ?? []).filter(isOpenInOverview)))
+export const isWaitingInOverview = (page: LaterPage): boolean => isOpenInOverview(page) && !page.later;
+
+export const useWaitingLaterPages = (sessionID: string): readonly LaterPage[] => (
+  useLaterPagesStore(useShallow((state) => (state.bySession.get(sessionID) ?? []).filter(isWaitingInOverview)))
 );
 
 export const useSessionLaterPages = (sessionID: string): readonly LaterPage[] | undefined => useLaterPagesStore((state) => state.bySession.get(sessionID));

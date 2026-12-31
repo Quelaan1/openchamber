@@ -5,7 +5,8 @@ Every session that waits for an answer in its chat carries the question in
 mark it without reading its messages.
 
 - `asks.pages`: `{ id, title, at }`, the pages shown with `answerLater` that are
-  still open. `openchamber-control/later-pages.ts` writes the whole list at every
+  still open, without those the user moved to Later, so a question set aside marks
+  nothing. `openchamber-control/later-pages.ts` writes the whole list at every
   change and once at start. For a lead, `notifications/lead-question-notice.ts`
   also tells the user about these.
 - `asks.replies`: `{ id, messageId, blocks, title, at }`, the UI blocks with a

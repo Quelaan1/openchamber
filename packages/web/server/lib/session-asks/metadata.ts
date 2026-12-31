@@ -32,6 +32,10 @@ export const pageAsksPatch = (metadata: Metadata, pages: PageAsk[]) => (
   sameAsks(readAsks(metadata).pages, pages) ? null : { openchamber: { asks: { pages: pages.length > 0 ? pages : null } } }
 );
 
+export const withdrawLaterRefusal = (titles: readonly string[]) => (
+  `The user moved this to Later: ${titles.map((title) => `"${title}"`).join(', ')}. Only they can take a question out of Later, so leave it there and don't ask it again. Nothing was saved.`
+);
+
 export const replyAsksPatch = (metadata: Metadata, change: (stored: ReplyAsk[]) => ReplyAsk[]) => {
   const stored = readAsks(metadata).replies;
   const replies = change(stored);

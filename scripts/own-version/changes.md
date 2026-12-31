@@ -6,6 +6,7 @@
 - **Sidebar:** Turn off "Show empty worktrees" in the display menu to hide worktrees without sessions.
 - **Leads:** A lead's question notice no longer goes missing or appears twice when a connected computer answers late, and it clears when that lead is archived or deleted.
 - **Leads:** A lead's questions now open in the Overview, with their buttons, pictures and links. The chat shows one line that leads there. A question stays until you answer it, and the lead cannot ask it a second time meanwhile.
+- **Leads:** Put a question off with "Move to Later". It goes to its own section in the Overview, without the yellow mark, and the lead is told. Only you can move it back.
 - **Leads:** Finished tasks no longer pile up under "Active tasks". A lead has to say what is still left each time it updates a task, and close it when nothing is.
 - **Sessions:** Every open question in a chat puts the question mark on its tab, for leads and ordinary sessions, also when the agent asks with buttons in its reply. It clears when you answer or write back.
 - **Tabs:** Switching between a tab with a side panel and one without shows the chat and its panel together, without a flicker.

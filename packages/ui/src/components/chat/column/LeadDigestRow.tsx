@@ -36,7 +36,7 @@ import { AnsweredQuestionCard, LeadQuestionCard } from './LeadQuestionCard';
 import { LeadPageQuestion } from './LeadPageQuestion';
 import { usePageQuestions } from './usePageQuestions';
 import { takeOverviewRequest, useOverviewRequest } from './overviewRequest';
-import { useOpenLaterPages } from '@/sync/later-pages';
+import { useWaitingLaterPages, type LaterPage } from '@/sync/later-pages';
 import { useLeadReplies } from './leadReplies';
 import { LeadTrackRow } from './LeadTrackRow';
 import { useLeadChildren, type LeadChild } from './leadTracks';
@@ -224,7 +224,7 @@ function LeadEntry({ compact, activity, toggle, visible, ...props }: LeadProps &
   React.useEffect(() => {
     if (requested && visible) openRequested();
   }, [requested, visible]);
-  const waiting = openQuestions.length + useOpenLaterPages(sessionId).length;
+  const waiting = openQuestions.length + useWaitingLaterPages(sessionId).length;
   const needsYou = waiting === 1 ? t('chat.leadDigest.needsYouOne') : t('chat.leadDigest.needsYouMany', { count: waiting });
   return (
     <>
@@ -279,7 +279,7 @@ const Overview = ({ sessionId, directory, owner, onNavigate, state, overview, su
     return digest?.tracks.filter((track) => !directions.has(track.id)) ?? [];
   }, [digest, overview.data?.directions]);
   const pages = usePageQuestions(sessionId);
-  const pagesNow = useMinuteTickerNow(pages.open.length > 0);
+  const pagesNow = useMinuteTickerNow(pages.open.length + pages.later.length > 0);
   const [sentCards, setSentCards] = React.useState<readonly SentCard[]>([]);
   const draft: Draft = current;
   const setDraft = (next: Draft) => saveDraft(owner, { ...current, ...next }, false);
@@ -363,15 +363,16 @@ const Overview = ({ sessionId, directory, owner, onNavigate, state, overview, su
     useSessionUIStore.getState().setCurrentSession(child.session.id, child.session.directory ?? null);
   };
 
+  const pageQuestion = (page: LaterPage) => (
+    <LeadPageQuestion key={page.callID} page={page} directory={directory} age={page.at === undefined ? null : relativeTime(t, page.at, pagesNow)} />
+  );
   const questions = (
     <>
         {openQuestions.length + sentCards.length + pages.shown.length > 0 ? (
           <section className="flex flex-col gap-1.5">
             <SectionTitle waiting={openQuestions.length + pages.open.length > 0}>{t('chat.leadDigest.needsYou')}</SectionTitle>
             <ul className="flex flex-col gap-2">
-              {pages.shown.map((page) => (
-                <LeadPageQuestion key={page.callID} page={page} directory={directory} age={page.at === undefined ? null : relativeTime(t, page.at, pagesNow)} />
-              ))}
+              {pages.shown.map(pageQuestion)}
               <DigestItems items={openQuestions}>{(childrenById, now) => openQuestions.map((item) => {
                 const key = answeredQuestionKey(item);
                 const answer = draft.answers.get(key);
@@ -397,6 +398,12 @@ const Overview = ({ sessionId, directory, owner, onNavigate, state, overview, su
                 <AnsweredQuestionCard key={answeredQuestionKey(item)} item={item} draft={answer} disabled />
               ))}
             </ul>
+          </section>
+        ) : null}
+        {pages.shownLater.length > 0 ? (
+          <section className="flex flex-col gap-1.5" data-lead-later="">
+            <SectionTitle>{t('chat.leadDigest.later')}</SectionTitle>
+            <ul className="flex flex-col gap-2">{pages.shownLater.map(pageQuestion)}</ul>
           </section>
         ) : null}
         {suggestions.length > 0 ? (
@@ -426,7 +433,7 @@ const Overview = ({ sessionId, directory, owner, onNavigate, state, overview, su
     </div>
   ) : null;
   return (
-    <LeadScope sessionId={sessionId} directory={directory} overview={overview} onNavigate={onNavigate} count={openQuestions.length + pages.open.length}
+    <LeadScope sessionId={sessionId} directory={directory} overview={overview} onNavigate={onNavigate} count={openQuestions.length + pages.open.length} laterCount={pages.later.length}
       questions={questions} send={sendButton} news={news} summaryTab={summaryTab}>
         {tracks.length > 0 ? (
           <section className="flex flex-col gap-1">

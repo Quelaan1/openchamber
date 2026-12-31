@@ -20,7 +20,7 @@ import type { ControlErrorDetails } from './error.js';
 
 export interface ControlRoutesOptions {
   controlService: Pick<ReturnType<typeof createOpenChamberControlService>, 'execute' | 'answerPage' | 'secretFields' | 'answerSecret' | 'forgetSavedSecret'>;
-  laterPages?: Pick<ReturnType<typeof createLaterPages>, 'load' | 'snapshot' | 'source'> | null;
+  laterPages?: Pick<ReturnType<typeof createLaterPages>, 'load' | 'snapshot' | 'source' | 'setLater'> | null;
   hubCallerOf?: (req: Request) => Promise<HubCaller | null>;
   hubStandingOf?: (req: Request) => Promise<HubStanding>;
 }
@@ -117,6 +117,21 @@ export const registerOpenChamberControlRoutes = (app: Application, { controlServ
       return res.json(laterPages.snapshot(sessionId));
     } catch (error) {
       const controlError = asControlError(error, 'Could not read the pages');
+      return res.status(controlError.statusCode).json({ error: controlError.message });
+    }
+  });
+
+  app.post('/api/openchamber/render/later', express.json({ limit: '4kb' }), async (req, res) => {
+    if (!laterPages) return res.status(503).json({ error: 'This server cannot keep pages open for a later answer' });
+    const body: { sessionId?: unknown; callId?: unknown; later?: unknown } = Object(req.body);
+    const { later } = body;
+    const sessionId = asNonEmptyString(body.sessionId);
+    const callId = asNonEmptyString(body.callId);
+    if (!sessionId || !callId || (later !== true && later !== false)) return res.status(400).json({ error: 'sessionId, callId and later are required' });
+    try {
+      return res.json(await laterPages.setLater(sessionId, callId, later));
+    } catch (error) {
+      const controlError = asControlError(error, 'Could not move the question');
       return res.status(controlError.statusCode).json({ error: controlError.message });
     }
   });

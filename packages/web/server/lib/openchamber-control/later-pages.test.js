@@ -69,7 +69,7 @@ const createPages = (dataDir, { statuses = [], otherwise = 200, broadcastUiEvent
     getOpenCodeAuthHeaders: () => ({}),
     broadcastUiEvent: (event) => {
       broadcastUiEvent(event);
-      if (event.properties.pages.every((page) => page.status !== 'open' && !page.undelivered)) delivered();
+      if (event.properties.pages.every((page) => (page.status !== 'open' || page.later) && !page.undelivered)) delivered();
     },
     readArchiveState,
     updateMetadata,
@@ -317,6 +317,57 @@ describe('later pages', () => {
     expect(delays.slice(1)).toEqual([...Array(7).fill(0), 300_000, 300_000, 300_000]);
     expect(pages.snapshot().pages[0]).not.toHaveProperty('undelivered');
     expect(broadcastUiEvent.mock.lastCall[0].properties.pages[0]).not.toHaveProperty('undelivered');
+  });
+
+  it('puts a question off without a mark, tells the agent once, and lets only the user bring it back', async () => {
+    const dataDir = await tempDir();
+    let stored = {};
+    const updateMetadata = async (_id, decide) => {
+      const patch = decide(stored);
+      if (patch) stored = patch;
+      return { changed: Boolean(patch) };
+    };
+    const { pages, posts, run } = createPages(dataDir, { updateMetadata });
+    const marked = () => stored.openchamber?.asks.pages ?? null;
+    await pages.open(open);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+
+    await pages.setLater('ses_1', 'call_1', true);
+    await pages.setLater('ses_1', 'call_1', true);
+    await vi.waitFor(() => expect(marked()).toBeNull());
+    await run();
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toMatchObject({ resume: true, description: 'Pick a layout: moved to Later', metadata: { outcome: 'later' } });
+    expect(deliveredFields(posts[0].body.text)).toEqual({ title: 'Pick a layout', page: 'Which layout?' });
+    expect(pages.openQuestions('ses_1')).toEqual([{ id: 'call_1', title: 'Pick a layout', later: true }]);
+    await expect(pages.withdraw('ses_1', 'call_1')).rejects.toMatchObject({ statusCode: 409 });
+    await expect(pages.open({ ...open, callId: 'call_2', refuseRepeat: true })).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('moved this question to Later') });
+
+    const restarted = createPages(dataDir, { updateMetadata });
+    await restarted.pages.load();
+    expect(restarted.pages.snapshot().pages[0]).toMatchObject({ status: 'open', later: true });
+    await restarted.pages.setLater('ses_1', 'call_1', false);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(restarted.pages.snapshot().pages[0]).not.toHaveProperty('later');
+    await restarted.run();
+    expect(restarted.posts).toHaveLength(0);
+    await expect(restarted.pages.setLater('ses_1', 'call_9', true)).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('delivers an answer given while the message about Later is still on its way', async () => {
+    const dataDir = await tempDir();
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const { pages, posts, run } = createPages(dataDir, { readArchiveState: async () => { await held; return 'active'; } });
+    await pages.open(open);
+    await pages.setLater('ses_1', 'call_1', true);
+    const running = run();
+    await pages.answer({ sessionId: 'ses_1', callId: 'call_1', summary: 'B' });
+    release();
+    await running;
+    await run();
+    await vi.waitFor(() => expect(posts.at(-1)?.body.metadata.outcome).toBe('answered'));
+    expect(posts.filter(({ body }) => body.metadata.outcome === 'answered')).toHaveLength(1);
   });
 
   it('refuses a second page for the same call', async () => {
