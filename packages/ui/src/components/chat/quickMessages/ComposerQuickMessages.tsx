@@ -7,6 +7,7 @@ import { machineProjectOfPlace } from '@/lib/locations/useMachineSessionEvidence
 import { resolveProjectForSessionDirectory } from '@/lib/projectResolution';
 import { quickMessagesForProject, type QuickMessage } from '@/lib/quickMessages';
 import { useSpaceProjectDirectory } from '@/lib/spaces/spaces-store';
+import { cn } from '@/lib/utils';
 import { useGlobalSessionsStore } from '@/stores/useGlobalSessionsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useUIStore } from '@/stores/useUIStore';
@@ -22,6 +23,8 @@ const useProjectIdOf = (sessionId: string | null, directory: string | null): str
   const anchor = spaceProject ?? machineProject?.hubProjectDirectory ?? null;
   return useProjectsStore((state) => resolveProjectForSessionDirectory(state.projects, worktrees, directory, anchor)?.id ?? null);
 };
+
+const OVER_TRANSCRIPT_CLASS = "relative before:absolute before:inset-x-0 before:-top-1.5 before:-bottom-4 before:-z-10 before:bg-background before:content-['']";
 
 const openQuickMessageSettings = () => useUIStore.getState().openSettingsAt('quick-messages');
 
@@ -43,7 +46,7 @@ export const ComposerQuickMessages: React.FC<{
   if (messages.length === 0) return null;
   return (
     <QuickMessageLine
-      className="mt-1.5"
+      className={cn('mt-1.5', draftProjectId === undefined && OVER_TRANSCRIPT_CLASS)}
       messages={messages}
       disabled={offline || sending || blocked}
       touch={touch}

@@ -4,6 +4,9 @@ import type { useComposerSendAvailability } from './useComposerSendAvailability'
 import type { useComposerQueueState } from './useComposerQueueState';
 import type { useComposerQueueActions } from './useComposerQueueActions';
 import type { useComposerInlineContext } from './useComposerInlineContext';
+import type { useComposerAttachmentWork } from './useComposerAttachmentWork';
+import type { useComposerLargePasteState } from './useComposerLargePasteState';
+import type { useComposerSelection } from './useComposerSelection';
 import type { useComposerEditorState } from './useComposerEditorState';
 import type { useComposerDraftText } from './useComposerDraftText';
 import type { ComposerSendHandlers } from './composerSendHandlers';
@@ -18,9 +21,14 @@ import { routeGuestSlashCommand } from '../submit/guestCommands';
 import { toast } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
 import { useMessageQueueStore } from '@/stores/messageQueueStore';
+import { useSessionGoalArmStore } from '@/stores/useSessionGoalArmStore';
+import { useInputStore } from '@/sync/input-store';
 import { beginReplySend, endReplySend } from '../../replySends';
 
 type Dependencies = {
+    attachmentWork: Pick<ReturnType<typeof useComposerAttachmentWork>, 'pendingAttachWorkRef'>;
+    largePasteState: Pick<ReturnType<typeof useComposerLargePasteState>, 'largeTextPasteOffer'>;
+    selection: Pick<ReturnType<typeof useComposerSelection>, 'mailboxTarget'>;
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'isMobileCommentOpen' | 'hasDrafts'>;
     language: Pick<ReturnType<typeof useComposerLanguage>, 'guestCommands' | 'linkedReferences'>;
     sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'pendingFirstSend' | 'getCurrentInputSnapshot' | 'isPageWaiting'>;
@@ -35,7 +43,7 @@ type Dependencies = {
 
 export function useComposerSendActions({
     inlineContext, sendAvailability, sendHandlers, sessionScope, sessionLifecycle, queueState,
-    queueActions, editorState, draftText, language,
+    queueActions, editorState, draftText, language, attachmentWork, largePasteState, selection,
 }: Dependencies) {
     const { t } = useI18n();
     const { isMobileCommentOpen } = inlineContext;
@@ -47,6 +55,9 @@ export function useComposerSendActions({
     const { followUpBehavior, messageQueueTarget } = queueState;
     const { handleQueueMessage, handleQueuedMessageSend } = queueActions;
     const { composerRef } = editorState;
+    const { pendingAttachWorkRef } = attachmentWork;
+    const { largeTextPasteOffer } = largePasteState;
+    const { mailboxTarget } = selection;
     const { composerText, setMessage, currentChatDraftIdentityRef } = draftText;
     const localCommandPlan = useComposerTextValue(composerText, (text): 'compact' | 'local' | 'none' => {
         const command = planLocalSlashCommand(text, inputMode, inlineContext.hasDrafts, Boolean(currentSessionId));
@@ -86,6 +97,14 @@ export function useComposerSendActions({
         void submitPresetPrompt(starter.submitText, starter.ref.type);
     }, [submitPresetPrompt]);
 
+    const isComposerInUse = React.useCallback(() => (
+        getCurrentInputSnapshot().hasContent || inputMode !== 'normal'
+        || attachedFiles.length > 0 || linkedReferences.length > 0
+        || pendingAttachWorkRef.current.size > 0 || Boolean(largeTextPasteOffer)
+        || Boolean(useInputStore.getState().getPendingSyntheticParts(mailboxTarget)?.length)
+        || useSessionGoalArmStore.getState().armed
+    ), [attachedFiles, getCurrentInputSnapshot, inputMode, largeTextPasteOffer, linkedReferences, mailboxTarget, pendingAttachWorkRef]);
+
     const sendQuickMessage = React.useCallback(async (text: string) => {
         if (isChatActionUnavailable() || pendingFirstSend || isBtwActive) return;
         if (!currentSessionId || !messageQueueTarget) {
@@ -95,7 +114,7 @@ export function useComposerSendActions({
         if (!beginReplySend(currentSessionId)) return;
         try {
             const busy = currentSessionPhase !== 'idle' || autoReviewRunning;
-            const composerInUse = getCurrentInputSnapshot().hasContent || attachedFiles.length > 0 || linkedReferences.length > 0 || inputMode !== 'normal';
+            const composerInUse = isComposerInUse();
             const command = planLocalSlashCommand(text, 'normal', false, true)?.command.name;
             if (composerInUse && ((command && command !== 'compact') || routeGuestSlashCommand(text, 'normal', guestCommands))) {
                 toast.info(t('chat.quickMessages.draftFirst'));
@@ -115,7 +134,7 @@ export function useComposerSendActions({
         } finally {
             endReplySend(currentSessionId);
         }
-    }, [attachedFiles, autoReviewRunning, currentSessionId, currentSessionPhase, followUpBehavior, getCurrentInputSnapshot, guestCommands, handleQueueMessage, handleQueuedMessageSend, handleSubmitRef, inputMode, isBtwActive, isPageWaiting, linkedReferences, messageQueueTarget, pendingFirstSend, submitPresetPrompt, t]);
+    }, [autoReviewRunning, currentSessionId, currentSessionPhase, followUpBehavior, guestCommands, handleQueueMessage, handleQueuedMessageSend, handleSubmitRef, isBtwActive, isComposerInUse, isPageWaiting, messageQueueTarget, pendingFirstSend, submitPresetPrompt, t]);
 
     return {
         sendQuickMessage, submitPresetPrompt, handlePrimaryAction, handlePresetChipSubmit,
