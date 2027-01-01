@@ -638,14 +638,13 @@ While the tabs overflow (`data-tabs-overflow`), the scroller supplies one
 bounded native region so hidden tabs cannot block window dragging in the
 sidebar. The region is inherited, so the tabs' content element, which is as wide
 as all tabs and moves with the scroll, resets it along with the tabs; otherwise
-its unclipped box takes the sidebar's top strip back. Every gap that lies inside
-the viewport (`data-gap-in-view` on the slot after it, set on scroll and resize)
-gets a full-height drag region of its own, the slot's `::after`, apart from the
-separator's `::before`. Gaps move the window at the start and after scrolling,
-next to a clipped tab too. A strip that fits keeps per-tab regions and its gaps
-drag through the header. Tab controls keep their no-drag class for the header's
-gesture handler; open dialogs and menus turn the gap regions off like the
-header's.
+its unclipped box takes the sidebar's top strip back. The scroller is as tall as
+the header and its gaps belong to the region: macOS sends no wheel events from a
+drag region, so scrolling used to work only on the 28px tabs and broke off when
+a gap passed under the pointer. While the tabs overflow, the window moves by the
+rest of the header and the sidebar's top strip. A strip that fits keeps per-tab
+regions, and its gaps drag through the header. Tab controls keep their no-drag
+class for the header's gesture handler.
 
 ### Why the tab strip clips its content and not only its viewport
 
