@@ -15,6 +15,11 @@ const LOCAL_IMAGE_RE = /(["'`])((?:file:\/\/|\/(?!\/)|[A-Za-z]:[\\/])(?:(?!\1)[^
 const PAGE_IMAGE_BUDGET_BYTES = 25 * 1024 * 1024;
 const OLDER_SERVER_MAX_IMAGES = 12;
 const PAGE_IMAGES_DEADLINE_MS = 30_000;
+const GRANT_RETRY_DELAYS_MS = [300, 1_000, 2_000, 4_000];
+
+export type PageImageProblem = 'missing' | 'too-heavy' | 'unreadable' | 'not-loaded';
+type PageImageProblems = ReadonlyMap<string, PageImageProblem>;
+const NO_PROBLEMS: PageImageProblems = new Map();
 
 export function renderPageImageSources(html: string): string[] {
     const sources = new Set<string>();
@@ -49,6 +54,32 @@ export function prepareRenderPageImages(
     });
 }
 
+const pause = (delayMs: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+    const stop = () => {
+        cancel();
+        reject(signal.reason);
+    };
+    const cancel = afterDelay(delayMs, () => {
+        signal.removeEventListener('abort', stop);
+        resolve();
+    });
+    signal.addEventListener('abort', stop, { once: true });
+});
+
+const mayPass = (error: unknown) => !(error instanceof ImageGrantRequestError) || error.status === 404 || error.status >= 500;
+
+export async function retryImageGrant<T>(signal: AbortSignal, request: () => Promise<T>, delays: readonly number[] = GRANT_RETRY_DELAYS_MS): Promise<T> {
+    for (const delayMs of delays) {
+        try {
+            return await request();
+        } catch (error) {
+            if (signal.aborted || !mayPass(error)) throw error;
+        }
+        await pause(delayMs, signal);
+    }
+    return request();
+}
+
 export async function runBeforeDeadline<T>(
     pageSignal: AbortSignal,
     deadlineMs: number,
@@ -78,30 +109,41 @@ async function loadRenderPageImages({ sources, sessionId, messageId, callId, dir
     callId: string;
     directory: string;
     signal: AbortSignal;
-}): Promise<Map<string, string>> {
+}): Promise<{ images: Map<string, string>; problems: Map<string, PageImageProblem> }> {
     const images = new Map<string, string>();
+    const problems = new Map<string, PageImageProblem>();
     const keep = (source: string) => (url: string) => {
         images.set(source, url);
     };
-    const skip = () => undefined;
     if (isVSCodeRuntime()) {
         let bytes = 0;
         for (const source of sources) {
-            const url = await resolveWorkspaceMarkdownImageSource(source, directory, signal).catch(skip);
-            if (!url) continue;
+            const url = await resolveWorkspaceMarkdownImageSource(source, directory, signal).catch(() => undefined);
+            if (!url) {
+                problems.set(source, 'not-loaded');
+                continue;
+            }
             bytes += dataUrlBytes(url);
-            if (bytes > PAGE_IMAGE_BUDGET_BYTES) break;
+            if (bytes > PAGE_IMAGE_BUDGET_BYTES) {
+                for (const left of sources.slice(sources.indexOf(source))) problems.set(left, 'too-heavy');
+                break;
+            }
             images.set(source, url);
         }
-        return images;
+        return { images, problems };
     }
-    const prepared = await prepareRenderPageImages({ sources, directory, sessionId, messageId, callId, signal });
+    const prepared = await retryImageGrant(signal, () => prepareRenderPageImages({ sources, directory, sessionId, messageId, callId, signal }));
     await Promise.all(sources.map((source) => {
         const image = prepared.get(source);
-        if (image?.status !== 'ready') return undefined;
-        return loadPreparedImageAsDataUrl(image, directory, signal).then(keep(source), skip);
+        if (image?.status !== 'ready') {
+            problems.set(source, !image ? 'not-loaded' : image.status === 'error' ? 'unreadable' : image.status);
+            return undefined;
+        }
+        return loadPreparedImageAsDataUrl(image, directory, signal).then(keep(source), () => {
+            problems.set(source, 'not-loaded');
+        });
     }));
-    return images;
+    return { images, problems };
 }
 
 const MAX_REMEMBERED_CHARACTERS = 100 * 1024 * 1024;
@@ -124,12 +166,20 @@ const rememberPage = (partId: string, html: string, inlined: string) => {
 };
 
 export function useRenderPageHtml(part: ToolPart, html: string): string | null {
-    return useRenderPageHtmlInDirectory(part, html, useEffectiveDirectory() ?? '');
+    return useRenderPage(part, html).html;
+}
+
+export function useRenderPage(part: ToolPart, html: string) {
+    return useRenderPageInDirectory(part, html, useEffectiveDirectory() ?? '');
 }
 
 export function useRenderPageHtmlInDirectory(part: ToolPart, html: string, directory: string): string | null {
+    return useRenderPageInDirectory(part, html, directory).html;
+}
+
+function useRenderPageInDirectory(part: ToolPart, html: string, directory: string): { html: string | null; problems: PageImageProblems } {
     const sources = React.useMemo(() => renderPageImageSources(html), [html]);
-    const [loaded, setLoaded] = React.useState(() => rememberedPages.get(part.id) ?? null);
+    const [loaded, setLoaded] = React.useState<{ html: string; inlined: string; problems?: PageImageProblems } | null>(() => rememberedPages.get(part.id) ?? null);
     const { id: partId, sessionID: sessionId, messageID: messageId, callID: callId } = part;
 
     React.useEffect(() => {
@@ -142,16 +192,21 @@ export function useRenderPageHtmlInDirectory(part: ToolPart, html: string, direc
         const controller = new AbortController();
         runBeforeDeadline(controller.signal, PAGE_IMAGES_DEADLINE_MS, (signal) => (
             loadRenderPageImages({ sources, sessionId, messageId, callId, directory, signal })
-                .catch(() => new Map<string, string>())
-        )).then(({ value: images, timedOut }) => {
+                .catch((error) => {
+                    if (!controller.signal.aborted) console.warn(`[render.page] the images of page ${callId} could not be requested:`, error);
+                    return { images: new Map<string, string>(), problems: new Map(sources.map((source) => [source, 'not-loaded' as const])) };
+                })
+        )).then(({ value: { images, problems } }) => {
             if (controller.signal.aborted) return;
-            const page = { html, inlined: inlineRenderPageImages(html, images) };
-            if (!timedOut) rememberPage(partId, page.html, page.inlined);
+            const page = { html, inlined: inlineRenderPageImages(html, images), problems };
+            if (problems.size === 0) rememberPage(partId, page.html, page.inlined);
+            for (const [source, problem] of problems) console.warn(`[render.page] page ${callId} does not show ${source}: ${problem}`);
             setLoaded(page);
         });
         return () => controller.abort();
     }, [callId, directory, html, messageId, partId, sessionId, sources]);
 
-    if (sources.length === 0) return html;
-    return loaded?.html === html ? loaded.inlined : null;
+    if (sources.length === 0) return { html, problems: NO_PROBLEMS };
+    if (loaded?.html !== html) return { html: null, problems: NO_PROBLEMS };
+    return { html: loaded.inlined, problems: loaded.problems ?? NO_PROBLEMS };
 }

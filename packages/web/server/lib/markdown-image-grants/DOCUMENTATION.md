@@ -55,7 +55,13 @@ the UI is on a different machine.
   (`fitRenderPageImages`); from the first image past it on, every image of the
   page answers `too-heavy`, whichever sources the request lists. The page's own
   HTML decides, so asking for a subset cannot get past the budget. A `callId`
-  the message does not hold is a `404`. A request without `callId` is checked
+  neither the server nor the message holds is a `404`. The server looks first in
+  the pages it showed itself (`createShownPages` in
+  `../openchamber-control/shown-pages.ts`, the last 100, in memory): OpenCode
+  stores the calls of an `execute` script only once the script ends, while the
+  chat and a lead's Overview draw its page at once. After a server restart the
+  message holds the page. Each image a page does not show gets a log line with
+  its path and reason. A request without `callId` is checked
   per source as before; the chat always names the page, and an older chat
   capped its own requests at 12 images. The agent hears the same split in the
   `render.page` result, because both use `fitRenderPageImages`.

@@ -15,7 +15,7 @@ const SUPPORTED_IMAGE_MIME_TYPES = new Set([
 
 export type PreparedMarkdownImage =
   | { status: 'ready'; path: string; outsideFileGrant?: string; expiresAt?: number }
-  | { status: 'missing' | 'error' };
+  | { status: 'missing' | 'too-heavy' | 'error' };
 
 type PrepareCacheEntry = {
   result: Map<string, PreparedMarkdownImage>;
@@ -175,8 +175,8 @@ export const prepareLocalMarkdownImages = async ({
         outsideFileGrant: result.outsideFileGrant,
         expiresAt: result.expiresAt,
       });
-    } else if (result.status === 'missing') {
-      prepared.set(result.source, { status: 'missing' });
+    } else if (result.status === 'missing' || result.status === 'too-heavy') {
+      prepared.set(result.source, { status: result.status });
     } else {
       prepared.set(result.source, { status: 'error' });
     }

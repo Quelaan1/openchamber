@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { registerMarkdownImageGrantRoutes } from './routes.js';
+import { createShownPages } from '../openchamber-control/shown-pages.js';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -18,7 +19,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
 });
 
-const createFixture = async ({ sources, markdown } = {}) => {
+const createFixture = async ({ sources, markdown, readShownPage } = {}) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'openchamber-session-assets-'));
   roots.push(root);
   const outsideRoot = path.join(root, 'generated-images');
@@ -41,6 +42,7 @@ const createFixture = async ({ sources, markdown } = {}) => {
   let fullReadCount = 0;
   const app = express();
   registerMarkdownImageGrantRoutes(app, {
+    readShownPage,
     fsPromises: {
       ...fs,
       readFile: async (...args) => {
@@ -324,6 +326,32 @@ describe('session image assets', () => {
       { source: onPage, status: 'ready', path: onPage },
       { source: sibling, status: 'error' },
     ]);
+  });
+
+  it('grants the images of a page whose script is still running, by the path as written or through its symlink', async () => {
+    const shown = createShownPages();
+    const fixture = await createFixture({ sources: [], readShownPage: shown.read });
+    const real = path.join(fixture.outsideRoot, 'shot.png');
+    await fs.writeFile(real, PNG);
+    const alias = path.join(fixture.root, 'alias');
+    await fs.symlink(fixture.outsideRoot, alias);
+    const linked = path.join(alias, 'shot.png');
+    const gone = path.join(fixture.outsideRoot, 'gone.png');
+    // OpenCode has no row for the call until the script ends.
+    fixture.fetchMock.mockImplementation(async () => Response.json({
+      id: 'msg_1', type: 'assistant',
+      content: [{ type: 'tool', name: 'execute', id: 'outer', state: { status: 'running', metadata: {} } }],
+    }));
+    const ask = (session, callId, sources) => request(fixture.app)
+      .post(`/api/openchamber/sessions/${session}/markdown-image-grants`)
+      .send({ directory: fixture.directory, messageId: 'msg_1', callId, sources });
+    expect((await ask('ses_1', 'call_1', [real])).status).toBe(404);
+
+    shown.remember('ses_1', 'call_1', `<img src="${real}"><img src="${linked}"><img src="${gone}">`);
+    const response = await ask('ses_1', 'call_1', [real, linked, gone, path.join(fixture.root, 'other.png')]);
+    expect(response.status).toBe(200);
+    expect(response.body.results.map(({ status }) => status)).toEqual(['ready', 'ready', 'missing', 'error']);
+    expect((await ask('ses_2', 'call_1', [real])).status).toBe(404);
   });
 
   it('grants a completed image inside a failed script only from its own result', async () => {

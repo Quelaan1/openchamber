@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { ImageGrantRequestError, type PreparedMarkdownImage } from '../../markdown/markdownImageAssets';
-import { inlineRenderPageImages, prepareRenderPageImages, renderPageImageSources, runBeforeDeadline } from './renderPageImages';
+import { inlineRenderPageImages, prepareRenderPageImages, renderPageImageSources, retryImageGrant, runBeforeDeadline } from './renderPageImages';
 
 const PAGE = [
     '<img src="/Users/me/Screen Shot 1.png">',
@@ -102,6 +102,44 @@ describe('prepareRenderPageImages', () => {
             await expect(prepareRenderPageImages(request, server.prepare)).rejects.toBeInstanceOf(ImageGrantRequestError);
             expect(server.calls).toHaveLength(1);
         }
+    });
+});
+
+describe('retryImageGrant', () => {
+    const failing = (times: number, error: Error) => {
+        let calls = 0;
+        const request = async () => {
+            calls += 1;
+            if (calls <= times) throw error;
+            return 'granted';
+        };
+        return { request, calls: () => calls };
+    };
+
+    test('asks again for a page the server does not know yet, and after a server or network error', async () => {
+        for (const error of [new ImageGrantRequestError(404), new ImageGrantRequestError(503), new TypeError('Failed to fetch')]) {
+            const server = failing(2, error);
+            expect(await retryImageGrant(new AbortController().signal, server.request, [1, 1])).toBe('granted');
+            expect(server.calls()).toBe(3);
+        }
+    });
+
+    test('gives up after the last try, and at once on a refusal that will not change', async () => {
+        const unknown = failing(9, new ImageGrantRequestError(404));
+        await expect(retryImageGrant(new AbortController().signal, unknown.request, [1, 1])).rejects.toBeInstanceOf(ImageGrantRequestError);
+        expect(unknown.calls()).toBe(3);
+        const refused = failing(9, new ImageGrantRequestError(403));
+        await expect(retryImageGrant(new AbortController().signal, refused.request, [1, 1])).rejects.toBeInstanceOf(ImageGrantRequestError);
+        expect(refused.calls()).toBe(1);
+    });
+
+    test('stops waiting when the page goes away', async () => {
+        const page = new AbortController();
+        const server = failing(9, new ImageGrantRequestError(404));
+        const pending = retryImageGrant(page.signal, server.request, [60_000]);
+        setTimeout(() => page.abort(), 5);
+        await expect(pending).rejects.toThrow();
+        expect(server.calls()).toBe(1);
     });
 });
 

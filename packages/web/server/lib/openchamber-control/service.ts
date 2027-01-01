@@ -114,7 +114,7 @@ export interface ControlDependencies {
   watchRuntime?: Pick<ReturnType<typeof createWatchRuntime>, 'execute'>;
   prWatch?: WaitActionRequest['prWatch'];
   extensionWaits?: WaitActionRequest['extensionWaits'] | null;
-  laterPages?: ReturnType<typeof createLaterPages> | null;
+  laterPages?: ReturnType<typeof createLaterPages> | null; shownPages?: Parameters<typeof createRenderPageAction>[0]['shownPages'];
   workflowRuntime?: Pick<ReturnType<typeof createWorkflowRuntime>, 'executeAction'> | null;
   poolRuntime?: SquadControl;
   leadActions?: AssignmentActions | null;
@@ -215,7 +215,7 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
     watchRuntime,
     prWatch = null,
     extensionWaits = null,
-    laterPages = null,
+    laterPages = null, shownPages = null,
     workflowRuntime = null,
     poolRuntime,
     leadActions = null,
@@ -336,7 +336,7 @@ export const createOpenChamberControlService = (dependencies: ControlDependencie
   };
   const pageAnswers = createPageAnswers({ onWaitChange: onPageWaitChange });
   const readSession = async (sessionID: string) => (await getClient()).session.get({ sessionID });
-  const renderPage = createRenderPageAction({ isEnabled: isRenderToolEnabled, pageAnswers, hasUnreadChat, readSession, laterPages, sharePages });
+  const renderPage = createRenderPageAction({ isEnabled: isRenderToolEnabled, pageAnswers, hasUnreadChat, readSession, laterPages, shownPages, sharePages });
   const secretRequests = createSecretRequests({ isEnabled: isSecretToolEnabled, files: secretFiles, saved: savedSecrets, onWaitChange: onPageWaitChange, hasUnreadChat });
   const generateImage = createImageGenerationAction({
     getClient,

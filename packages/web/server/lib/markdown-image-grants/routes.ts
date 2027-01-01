@@ -21,6 +21,7 @@ export interface MarkdownImageGrantDependencies {
   validateDirectoryPath: (directory: string) => Promise<DirectoryValidation>;
   buildOpenCodeUrl: (route: string, prefix: string) => string;
   getOpenCodeAuthHeaders: () => Record<string, string>;
+  readShownPage?: ((sessionId: string, callId: string) => string | null) | undefined;
 }
 
 type MessageLookup = Pick<MarkdownImageGrantDependencies, 'buildOpenCodeUrl' | 'getOpenCodeAuthHeaders'> & {
@@ -344,6 +345,7 @@ export const registerMarkdownImageGrantRoutes = (app: Application, dependencies:
     validateDirectoryPath,
     buildOpenCodeUrl,
     getOpenCodeAuthHeaders,
+    readShownPage = () => null,
   } = dependencies;
 
   app.post(
@@ -366,15 +368,16 @@ export const registerMarkdownImageGrantRoutes = (app: Application, dependencies:
       }
 
       try {
-        const message = await fetchMessage({
+        const shownHtml = callId ? readShownPage(sessionId, callId) : null;
+        const message = shownHtml === null ? await fetchMessage({
           sessionId,
           messageId,
           directory: validatedDirectory.directory,
           buildOpenCodeUrl,
           getOpenCodeAuthHeaders,
-        });
+        }) : null;
         const saved = message && !callId ? savedMediaPaths(message) : null;
-        if (!message || message.id !== messageId || (message.type !== 'assistant' && !saved)) {
+        if (shownHtml === null && (!message || message.id !== messageId || (message.type !== 'assistant' && !saved))) {
           return res.status(404).json({ error: 'Assistant message not found' });
         }
         const inspect = (source: string) => inspectLocalImage({
@@ -387,12 +390,19 @@ export const registerMarkdownImageGrantRoutes = (app: Application, dependencies:
         if (saved) {
           check = (source) => saved.has(source) ? inspect(encodeURIComponent(source)) : { status: 'error' };
         } else if (callId) {
-          const html = renderPages(message).get(callId);
-          if (html === undefined) return res.status(404).json({ error: 'Page not found' });
+          const html = shownHtml ?? (message && renderPages(message).get(callId));
+          if (html == null) {
+            console.warn(`[MarkdownImageGrants] no page ${callId} in message ${messageId}; its images wait for the message`);
+            return res.status(404).json({ error: 'Page not found' });
+          }
           const { images } = await fitRenderPageImages(html, inspect);
+          for (const image of images) {
+            if (image.status !== 'ready') console.warn(`[MarkdownImageGrants] page ${callId} does not show ${image.source}: ${image.status}`);
+          }
           const checked = new Map(images.map((image) => [image.source, image]));
           check = (source) => checked.get(source) ?? { status: 'error' };
         } else {
+          if (!message) return res.status(404).json({ error: 'Assistant message not found' });
           const referenced = new Set([...markdownImageSources(message), ...renderPageSources(message)].map(decodeComparablePath));
           const generated = toolResultImageSources(message);
           check = (source) => (referenced.has(decodeComparablePath(source)) || generated.has(comparablePath(source)) ? inspect(source) : { status: 'error' });

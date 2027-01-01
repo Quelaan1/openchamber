@@ -150,6 +150,7 @@ import { createWatchServer } from './lib/watch/server.js';
 import { createPrWatchRuntime } from './lib/pr-watch/runtime.js';
 import { createExtensionWaitsRuntime } from './lib/extension-waits/runtime.js';
 import { createLaterPages } from './lib/openchamber-control/later-pages.js';
+import { createShownPages } from './lib/openchamber-control/shown-pages.js';
 import { createSessionAsks } from './lib/session-asks/runtime.js';
 import { createMergeFollowRuntime } from './lib/github/merge-follow.js';
 import { createWorkflowAgentSessions } from './lib/workflows/agent-session.js';
@@ -1232,6 +1233,7 @@ const extensionWaitsRuntime = createExtensionWaitsRuntime({
   onComplete: (owner) => workflowRuntime.triggers.receiveCompletion(owner),
   insideSpace: Boolean(process.env.OPENCHAMBER_SPACE_IDLE_STOP_FILE),
 });
+const shownPages = createShownPages();
 const laterPagesRuntime = createLaterPages({
   updateMetadata: updateSessionMetadataWith,
   dataDir: OPENCHAMBER_DATA_DIR,
@@ -2069,6 +2071,7 @@ const openChamberControlService = createOpenChamberControlService({
   prWatch: prWatchRuntime,
   extensionWaits: extensionWaitsRuntime,
   laterPages: process.env.OPENCHAMBER_SPACE_IDLE_STOP_FILE ? null : laterPagesRuntime,
+  shownPages,
   workflowRuntime,
   poolRuntime,
   leadActions: sessionLead.actions,
@@ -2727,6 +2730,7 @@ async function main(options: WebUiServerOptions = {}) {
     prWatchRuntime,
     extensionWaitsRuntime,
     laterPagesRuntime,
+    readShownPage: shownPages.read,
     routingRuntime,
     mergeFollowRuntime,
     workflowRuntime, guestWorkflowScope: { resolveProjectId: resolveMemoryProjectId, isEnabled: isWorkflowToolEnabled },

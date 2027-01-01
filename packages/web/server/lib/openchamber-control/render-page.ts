@@ -8,6 +8,7 @@ import { OpenChamberControlError, controlErrorFields } from './error.js';
 import type { LocalImageInspection } from '../markdown-image-grants/inspect-image.js';
 import type { ControlInput, ActionContext } from './contracts.js';
 import type { createLaterPages } from './later-pages.js';
+import type { createShownPages } from './shown-pages.js';
 import type { createSharePagesRuntime } from '../share-pages/runtime.js';
 import { renderShareResult } from '../share-pages/tool-result.js';
 
@@ -56,6 +57,7 @@ export interface RenderPageDependencies {
   hasUnreadChat: (sessionId: string) => Promise<boolean>;
   readSession?: (sessionId: string) => Promise<Parameters<typeof isOperatorChildSession>[0]>;
   laterPages?: ReturnType<typeof createLaterPages> | null;
+  shownPages?: ReturnType<typeof createShownPages> | null;
   sharePages?: ReturnType<typeof createSharePagesRuntime> | null;
 }
 const isText = (value: unknown): value is string => isString(value);
@@ -344,7 +346,7 @@ const readAsker = async (readSession: NonNullable<RenderPageDependencies['readSe
   return { isOperatorChild: isOperatorChildSession(session), isLead: Boolean(session && 'metadata' in session && !session.parentID && isRecord(session.metadata) && readLead(session.metadata)) };
 };
 
-export const createRenderPageAction = ({ isEnabled, pageAnswers, hasUnreadChat, readSession = async () => null, laterPages = null, sharePages = null }: RenderPageDependencies) => async (input: ControlInput, { sessionId, callId, messageId, directory, signal, onAccepted }: RenderPageContext = {}) => {
+export const createRenderPageAction = ({ isEnabled, pageAnswers, hasUnreadChat, readSession = async () => null, laterPages = null, shownPages = null, sharePages = null }: RenderPageDependencies) => async (input: ControlInput, { sessionId, callId, messageId, directory, signal, onAccepted }: RenderPageContext = {}) => {
   if (!await isEnabled()) {
     throw new OpenChamberControlError('The render tool is turned off in OpenChamber settings', 403);
   }
@@ -394,6 +396,7 @@ export const createRenderPageAction = ({ isEnabled, pageAnswers, hasUnreadChat, 
   if (title.length > RENDER_PAGE_MAX_TITLE_LENGTH) {
     throw new OpenChamberControlError(`title is ${title.length} characters; the limit is ${RENDER_PAGE_MAX_TITLE_LENGTH}`, 400);
   }
+  if (html && sessionId && callId) shownPages?.remember(sessionId, callId, html);
   const hidden = html ? await describeHiddenImages(html, directory) : null;
   const withHidden = <Result>(result: Result, note: string) => (hidden
     ? { ...result, note: `${note} ${hidden.note}`, images: hidden.images }

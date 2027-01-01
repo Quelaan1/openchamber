@@ -212,6 +212,7 @@ type RouteDependencies =
     prWatchRuntime?: Parameters<typeof registerPrWatchRoutes>[1] | null;
     extensionWaitsRuntime?: Parameters<typeof registerExtensionWaitsRoutes>[1] | null;
     laterPagesRuntime?: Parameters<typeof registerOpenChamberControlRoutes>[1]['laterPages'];
+    readShownPage?: Parameters<typeof registerMarkdownImageGrantRoutes>[1]['readShownPage'];
     mergeFollowRuntime?: ReturnType<typeof createMergeFollowRuntime> | null;
     routingRuntime: Parameters<typeof registerRoutingRoutes>[1];
     globalEventHub: GlobalMessageStreamHub | null;
@@ -389,6 +390,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       prWatchRuntime = null,
       extensionWaitsRuntime = null,
       laterPagesRuntime = null,
+      readShownPage,
       mergeFollowRuntime = null,
       routingRuntime,
       globalEventHub,
@@ -472,6 +474,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     if (workflowRuntime) registerWorkflowRoutes(app, workflowRuntime);
 
     registerMarkdownImageGrantRoutes(app, {
+      readShownPage,
       fsPromises,
       path,
       crypto,

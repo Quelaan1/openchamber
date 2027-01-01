@@ -57,7 +57,8 @@ import { pageAnswerSummary } from '../../uiBlocks/answer';
 import { laterPageNote } from '../../uiBlocks/draftStorage';
 import { NoteOnlyButton, NoteToggle, ShortTextarea } from '../../uiBlocks/NoteField';
 import { getRuntimeKey } from '@/lib/runtime-switch';
-import { useRenderPageHtml } from './renderPageImages';
+import { useRenderPage } from './renderPageImages';
+import { PageImageProblems } from './PageImageProblems';
 import { saveFile } from './saveFile';
 import { useHtmlRenderTheme } from './useHtmlRenderTheme';
 import { DeclinePageButton } from './DeclinePageButton';
@@ -447,7 +448,7 @@ function HtmlRenderFrame({ part, html, title, ask, onShowPopup }: HtmlRenderFram
     const partId = part.id;
     const messageId = part.messageID;
     const theme = useHtmlRenderTheme();
-    const loadedHtml = useRenderPageHtml(part, html);
+    const { html: loadedHtml, problems: imageProblems } = useRenderPage(part, html);
     const pageHtml = loadedHtml ?? html;
     const [height, setHeight] = React.useState(() => pageHeights.get(partId) ?? HTML_RENDER_MIN_HEIGHT);
     const [fullscreen, setFullscreen] = React.useState(false);
@@ -707,6 +708,7 @@ function HtmlRenderFrame({ part, html, title, ask, onShowPopup }: HtmlRenderFram
             )}
         </PageSelectionScope>
         {notDrawn ? <div className="typography-meta text-[var(--status-error-text)]" data-html-render-not-drawn="">{t('chat.htmlRender.pageNotDrawn')}</div> : null}
+        {notDrawn ? null : <PageImageProblems problems={imageProblems} />}
         {answerControls}
         {declineConfirmDialog}
         {settled ? null : status(false)}

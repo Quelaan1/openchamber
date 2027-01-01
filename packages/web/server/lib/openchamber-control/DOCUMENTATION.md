@@ -312,7 +312,9 @@ constructor retains its existing `Object.assign` behavior.
   `renderPageImageSources` lists the local images a page names by absolute
   path (in quotes or a CSS `url()`, PNG, JPEG, GIF or WebP), every one of them.
   The image grant route (`../markdown-image-grants/`) allows exactly those, and
-  the chat reads them with the same rule. `fitRenderPageImages` checks the
+  the chat reads them with the same rule. The action keeps the HTML of the last
+  100 pages in memory (`shown-pages.ts`), because the message lacks a script's
+  page until the script ends. `fitRenderPageImages` checks the
   files and takes them in page order while they add up to at most
   `RENDER_PAGE_IMAGE_BUDGET_BYTES` (25 MB); the grant route serves a page by it.
   The action checks the page the same way before answering, so the agent hears

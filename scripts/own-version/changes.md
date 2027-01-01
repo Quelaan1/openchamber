@@ -11,3 +11,4 @@
 - **Sessions:** Every open question in a chat puts the question mark on its tab, for leads and ordinary sessions, also when the agent asks with buttons in its reply. It clears when you answer or write back.
 - **Tabs:** Switching between a tab with a side panel and one without shows the chat and its panel together, without a flicker.
 - **Chat:** Save messages in Settings → Quick messages and send one with a single click from the line below the message box. In an open chat, a draft you are writing stays where it is.
+- **Chat:** Pictures on a page an agent shows now appear right away, also while the agent is still working. If one can't be shown, the page names it and says why.
