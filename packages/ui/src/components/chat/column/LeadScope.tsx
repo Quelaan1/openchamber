@@ -5,10 +5,12 @@ import { Button } from '@/components/ui/button';
 import { ResizableSidebarColumn } from '@/components/ui/ResizableSidebarColumn';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { Spinner } from '@/components/ui/spinner';
+import { useMinuteTickerNow } from '@/hooks/useDurationTicker';
 import { useWidthAtLeast } from '@/hooks/useWidthAtLeast';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
+import { useGlobalSessionStatusStore } from '@/sync/global-session-status';
 import { LeadFooter } from './LeadFooter';
 import { LeadBrief } from './LeadBrief';
 import { LeadResults } from './LeadResults';
@@ -16,6 +18,8 @@ import { LeadPageValues, useLeadPages } from '@/hooks/useLeadPages';
 import type { SquadPage } from './LeadPool';
 import { LeadSection } from './LeadSection';
 import { useLeadDate } from './useLeadDate';
+import { useLeadChildren } from './leadTracks';
+import { placeTask, TASK_GROUPS } from './openTasks';
 import { takeOverviewRequest, useOverviewRequest } from './overviewRequest';
 import { directionLabel, leadPresentation } from './leadPresentation';
 import { useDirection, type DirectionPreview, type OverviewState } from './useOverview';
@@ -24,42 +28,78 @@ type Selection = 'overview' | 'questions' | 'brief' | { id: string } | SquadPage
 const clampWidth = (value: number) => Math.max(200, Math.min(360, value));
 const row = 'flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-start typography-meta text-foreground/80 transition-colors hover:bg-interactive-hover/50 hover:text-foreground aria-[current=page]:bg-interactive-selection aria-[current=page]:text-interactive-selection-foreground pointer-coarse:min-h-11';
 
-function Directions({ directions, selected, select, list = false, intro }: {
-  intro?: string;
-  directions: DirectionPreview[]; selected?: string; select: (next: Selection) => void; list?: boolean;
-}) {
+type DirectionsProps = {
+  directions: DirectionPreview[]; selected?: string; select: (next: Selection) => void; list?: boolean; intro?: string;
+};
+
+function DirectionRow({ item, selected, select, list, intro, note }: Omit<DirectionsProps, 'directions'> & { item: DirectionPreview; note?: string }) {
+  const closed = item.state === 'closed';
+  const label = directionLabel(item);
+  const line = item.line.trim();
+  return (
+    <button type="button" aria-current={selected === item.id ? 'page' : undefined}
+      data-lead-direction={item.id} onClick={() => select({ id: item.id })} className={cn(row, !list && 'items-start py-1.5')}>
+      <Icon name={closed ? 'checkbox-circle' : 'record-circle'} aria-hidden="true"
+        className={cn('size-3 shrink-0', !list && 'mt-1', closed ? 'text-[var(--status-success)]' : 'text-[var(--status-info)]')} />
+      <span className="min-w-0 flex-1">
+        <bdi className="line-clamp-2 oc-ui-start-align" title={label}>{label}</bdi>
+        {!list && note ? <bdi data-lead-task-note="" className="line-clamp-2 oc-ui-start-align">{note}</bdi> : null}
+        {!list && line && line !== label && line !== intro ? <bdi className="line-clamp-2 oc-ui-start-align text-muted-foreground">{line}</bdi> : null}
+      </span>
+      {!list ? <Icon name="arrow-right-s" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" /> : null}
+    </button>
+  );
+}
+
+const GROUP_TITLE = {
+  working: 'lead.tasks.working', scheduled: 'lead.tasks.scheduled', waiting: 'lead.tasks.waiting', stopped: 'lead.tasks.stopped',
+} as const;
+
+function OpenTasks({ directions, leadId, ...props }: DirectionsProps & { leadId: string }) {
   const { t } = useI18n();
-  return (['active', 'closed'] as const).map((state) => {
-    const rows = directions.filter((item) => item.state === state);
-    if (!rows.length) return null;
-    const closed = state === 'closed';
-    const buttons = () => rows.map((item) => {
-          const label = directionLabel(item);
-          const line = item.line.trim();
-          return (
-            <button type="button" key={item.id} aria-current={selected === item.id ? 'page' : undefined}
-              data-lead-direction={item.id} onClick={() => select({ id: item.id })} className={cn(row, !list && 'items-start py-1.5')}>
-              <Icon name={closed ? 'checkbox-circle' : 'record-circle'} aria-hidden="true"
-                className={cn('size-3 shrink-0', !list && 'mt-1', closed ? 'text-[var(--status-success)]' : 'text-[var(--status-info)]')} />
-              <span className="min-w-0 flex-1">
-                <bdi className="line-clamp-2 oc-ui-start-align" title={label}>{label}</bdi>
-                {!list && line && line !== label && line !== intro ? <bdi className="line-clamp-2 oc-ui-start-align text-muted-foreground">{line}</bdi> : null}
-              </span>
-              {!list ? <Icon name="arrow-right-s" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" /> : null}
-            </button>
-          );
-        });
-    if (closed && !list) return <LeadSection key={state} kind="completed" count={rows.length}>{buttons}</LeadSection>;
+  const date = useLeadDate();
+  const now = useMinuteTickerNow(directions.length > 0);
+  const leadWorking = useGlobalSessionStatusStore((state) => state.activeSessionIds.has(leadId));
+  const children = useLeadChildren(directions.flatMap((item) => (item.stats.activeAgents > 0 ? [] : item.sessions.map(({ sessionId }) => sessionId))));
+  const tasks = directions.map((item) => placeTask(item, children, leadWorking, now));
+  return TASK_GROUPS.map((group) => {
+    const rows = tasks.filter((task) => task.group === group);
+    if (group === 'scheduled') rows.sort((a, b) => (a.item.startsAt ?? 0) - (b.item.startsAt ?? 0));
+    if (!rows.length && group !== 'working') return null;
     return (
-      <section key={state}>
+      <section key={group} data-lead-tasks={group}>
         <h3 className="flex items-center gap-1.5 px-2 pb-1 typography-meta text-muted-foreground">
-          {t(closed ? 'lead.completedDirections' : 'chat.leadDigest.now')}
-          {list ? <span className="ms-auto typography-micro tabular-nums">{rows.length}</span> : null}
+          {t(GROUP_TITLE[group])}
+          {props.list ? <span className="ms-auto typography-micro tabular-nums">{rows.length}</span> : null}
         </h3>
-        {buttons()}
+        {rows.map(({ item, waitsFor }) => (
+          <DirectionRow key={item.id} {...props} item={item}
+            note={group === 'scheduled' && item.startsAt ? date(item.startsAt) : group === 'waiting' ? waitsFor : undefined} />
+        ))}
+        {rows.length || props.list ? null : <p className="px-2 py-1 typography-meta text-muted-foreground">{t('lead.tasks.workingEmpty')}</p>}
       </section>
     );
   });
+}
+
+function Directions({ directions, leadId, ...props }: DirectionsProps & { leadId: string }) {
+  const { t } = useI18n();
+  const open = directions.filter((item) => item.state === 'active');
+  const closed = directions.filter((item) => item.state === 'closed');
+  const buttons = () => closed.map((item) => <DirectionRow key={item.id} {...props} item={item} />);
+  return <>
+    {open.length ? <OpenTasks {...props} directions={open} leadId={leadId} /> : null}
+    {closed.length && !props.list ? <LeadSection kind="completed" count={closed.length}>{buttons}</LeadSection> : null}
+    {closed.length && props.list ? (
+      <section>
+        <h3 className="flex items-center gap-1.5 px-2 pb-1 typography-meta text-muted-foreground">
+          {t('lead.completedDirections')}
+          <span className="ms-auto typography-micro tabular-nums">{closed.length}</span>
+        </h3>
+        {buttons()}
+      </section>
+    ) : null}
+  </>;
 }
 
 export function LeadScope(props: React.ComponentProps<typeof LeadPages>) {
@@ -126,7 +166,7 @@ function LeadPages({ overview, sessionId, directory, onNavigate, count, laterCou
                 <span className={cn('ms-auto tabular-nums', count > 0 && 'text-status-warning')}>{count || laterCount}</span>
               </button> : null}
             </div>
-            <Directions directions={directions} select={select} selected={direction?.id} list />
+            <Directions leadId={sessionId} directions={directions} select={select} selected={direction?.id} list />
           </nav>
         </ScrollableOverlay>
       </ResizableSidebarColumn> : null}
@@ -157,7 +197,7 @@ function LeadPages({ overview, sessionId, directory, onNavigate, count, laterCou
             overview={direction && failed ? { ...overview, failed: true, data: detail ? overview.data : undefined } : overview}
             direction={detail} presentation={presentation} onNavigate={onNavigate} squads={squads}
             showSquads={(page, from) => visit(page, from || (direction ? directionLabel(direction) : overviewTitle))}>
-            {overall && directions.length ? <Directions directions={directions} select={select} intro={intro} /> : null}
+            {overall && directions.length ? <Directions leadId={sessionId} directions={directions} select={select} intro={intro} /> : null}
           </LeadResults> : null}
           </div>
           </LeadPageValues.Provider>

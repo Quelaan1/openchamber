@@ -36,9 +36,9 @@ export interface TurnEnd {
   time?: { created?: number | undefined } | undefined;
 }
 
-const reminderId = ({ id, time }: TurnEnd) => {
+const reminderId = (source: string, { id, time }: TurnEnd) => {
   const stamp = (BigInt((time?.created ?? 0) + 1) * 0x1000n).toString(16).padStart(12, '0').slice(-12);
-  return `msg_${stamp}${createHash('sha256').update(id).digest('hex').slice(0, 14)}`;
+  return `msg_${stamp}${createHash('sha256').update(source === PUBLISH_REMINDER_SOURCE ? id : `${source}:${id}`).digest('hex').slice(0, 14)}`;
 };
 export const publishReminderText = (titles: readonly string[], cancelled: boolean) => [
   'What you wrote on a recent background turn stayed in Activity, so the user has not seen it.',
@@ -47,10 +47,26 @@ export const publishReminderText = (titles: readonly string[], cancelled: boolea
   'Call lead.publish as your last tool now, then write what the user must know as a complete reply. If it no longer matters to them, end the turn with one line instead. This reminder comes once.',
 ].filter(Boolean).join('\n\n');
 
-export const createPublishReminder = ({ client, readSessionMetadata, readArchiveOverlay }: {
+interface ReminderSources {
   client: (directory: string) => SessionClient;
-  readSessionMetadata: (sessionId: string, options: { directory: string }) => Promise<SessionMetadata | null | undefined>;
   readArchiveOverlay: () => Promise<ArchiveOverlay>;
+}
+export const sendReminder = async ({ client, readArchiveOverlay }: ReminderSources, source: string, sessionID: string, directory: string,
+  end: TurnEnd, text: string, stop: AbortSignal) => {
+  const signal = AbortSignal.any([stop, AbortSignal.timeout(SEND_TIMEOUT_MS)]);
+  const session = await client(directory).session.get({ sessionID }, { signal });
+  if (session.revert || archivedWithOverlay(sessionID, session.time.archived ?? null, await readArchiveOverlay()) != null) return;
+  await client(directory).session.synthetic({
+    sessionID, id: reminderId(source, end), delivery: 'steer', resume: true, metadata: { source }, text,
+  }, { signal }).catch((error) => {
+    const fields = controlErrorFields(error);
+    const code = fields?._tag ?? fields?.status ?? fields?.statusCode;
+    if (code !== 409 && code !== 'ConflictError') throw error;
+  });
+};
+
+export const createPublishReminder = ({ readSessionMetadata, ...sources }: ReminderSources & {
+  readSessionMetadata: (sessionId: string, options: { directory: string }) => Promise<SessionMetadata | null | undefined>;
 }) => async (sessionID: string, directory: string, end: TurnEnd, turns: readonly UnseenTurn[], stop: AbortSignal) => {
   const lead = readLead(await readSessionMetadata(sessionID, { directory }));
   const missed = turns.filter(({ mark }) => mark === lead?.at);
@@ -59,16 +75,5 @@ export const createPublishReminder = ({ client, readSessionMetadata, readArchive
   const cancelled = missed.some(({ publishes }) => publishes.length > 0);
   const titles = (openDigest(lead)?.questions ?? []).filter((card) => cards.includes(answeredKey(card))).map(({ title }) => title);
   if (!cancelled && !titles.length) return;
-  const signal = AbortSignal.any([stop, AbortSignal.timeout(SEND_TIMEOUT_MS)]);
-  const session = await client(directory).session.get({ sessionID }, { signal });
-  if (session.revert || archivedWithOverlay(sessionID, session.time.archived ?? null, await readArchiveOverlay()) != null) return;
-  await client(directory).session.synthetic({
-    sessionID, id: reminderId(end), delivery: 'steer', resume: true,
-    metadata: { source: PUBLISH_REMINDER_SOURCE },
-    text: publishReminderText(titles, cancelled),
-  }, { signal }).catch((error) => {
-    const fields = controlErrorFields(error);
-    const code = fields?._tag ?? fields?.status ?? fields?.statusCode;
-    if (code !== 409 && code !== 'ConflictError') throw error;
-  });
+  await sendReminder(sources, PUBLISH_REMINDER_SOURCE, sessionID, directory, end, publishReminderText(titles, cancelled), stop);
 };

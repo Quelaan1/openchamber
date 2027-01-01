@@ -12,6 +12,7 @@ const wakes = new Set([
   'openchamber-session', 'openchamber-workflow', 'openchamber-wait', 'openchamber-pr-watch',
   'openchamber-watch', 'openchamber-pool', 'openchamber-strategy', 'openchamber-share-answer', 'openchamber-lead-handover',
   'openchamber-publish-reminder',
+  'openchamber-track-reminder',
   'shell', 'subagent', 'codemode',
 ]);
 

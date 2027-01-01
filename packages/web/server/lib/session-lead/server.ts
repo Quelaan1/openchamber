@@ -4,6 +4,7 @@ import { readSessionModel } from '../session-warming/runtime.js';
 import { createLeadActions } from './actions.js';
 import { createPublications } from './publication.js';
 import { createPublishReminder } from './publish-reminder.js';
+import { createTrackReminder } from './track-reminder.js';
 import { createLeadBriefEntry } from './brief-entry.js';
 import { createLeadBriefStore } from './brief-store.js';
 import { createLeadHandover } from './handover.js';
@@ -297,12 +298,16 @@ export const createSessionLeadServer = ({
       ...directions.project(id, digest, snapshot.pools, snapshot.activeMs, roster.live(id), roster.known, team.continuing, team.background, { compact }),
     };
   };
+  const readTeam = createTeamStatus({ journal, directions, roster, steps, isHeld: team.isHeld, complete, readWaits, readPoolStatus });
+  const trackReminder = createTrackReminder({
+    client: openCode, directoryOf: resolveSessionDirectory, readSessionMetadata, readArchiveOverlay, readTeam, savedAt: directions.savedAt, eligible,
+  });
   const actions = createLeadActions({
     directions, changedOverview: overviewChanged,
     changedBrief: sessionId => broadcast?.({ type: 'openchamber:lead-brief-changed', properties: { sessionId } }),
     answerAdmitted,
     journal, readPool,
-    readTeam: createTeamStatus({ journal, directions, roster, steps, isHeld: team.isHeld, complete, readWaits, readPoolStatus }),
+    readTeam,
     overview: async (id, digest, before, compact, directionId, locale) => projection(id, digest, before, compact, directionId,
       directionId ? DEFAULT_LANGUAGE : await overviewLanguage(locale)),
     refreshOverview: async (id, directory, digest, compact, locale) => {
@@ -326,7 +331,7 @@ export const createSessionLeadServer = ({
     handOver: handover.handOver,
     createError,
     asksOnPages: true,
-    tracksSayWhatIsLeft: true,
+    listsStillActive: true,
   });
 
   const refreshBriefEntry = async (sessionId: string) => {
@@ -431,13 +436,14 @@ export const createSessionLeadServer = ({
     dropNode: (id: string) => safely(() => team.dropNode(id)),
     remotePending: (id: string) => safely(() => team.remotePending(id)),
     needsRemoteStatus: (node: string, id: string) => !roster.known(`${node}:${id}`) && Boolean(roster.parent(`${node}:${id}`)),
-    stop: () => { recovery?.abort(); clearTimeout(activityRetry); publications.stop(); runtime.stop(); safely(team.disconnect); journal.close(); },
+    stop: () => { recovery?.abort(); clearTimeout(activityRetry); publications.stop(); trackReminder.stop(); runtime.stop(); safely(team.disconnect); journal.close(); },
     actions: { ...actions, eligible },
     processPayload: (event: TranslatedEvent, directory: string) => {
       runtime.processPayload(event, directory);
       if (event.type === 'session.idle' || event.type === 'session.error') {
         const owner = 'sessionID' in event.properties && asNonEmptyString(event.properties.sessionID);
         if (owner) publications.idle(owner);
+        if (owner && event.type === 'session.idle') trackReminder.idle(owner);
       }
       if (hasLeads() || event.type === 'session.deleted') safely(() => team.observe(event));
     },

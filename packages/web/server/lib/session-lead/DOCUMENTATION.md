@@ -429,13 +429,21 @@ page and lets other clients pay only for the digest they already show.
   `s-<n>` with an empty title; each news string takes `updatedAt` as `at`.
   The UI derives the same ids. The next write stores the new shape and
   removes the two old keys.
-- Every open track needs `left` (`tracksSayWhatIsLeft`, set in `server.ts`):
-  what still has to happen. It is checked and not stored. Without it, or with
-  "none" or "done", the call gets `409`, saves nothing and tells the lead to
-  close the track, because leads wrote "merged and live" into a line and left
-  the task under "Active tasks". The result lists the tracks the call did not
-  touch as `stillActive`.
-- Outside such a call the server never asks the lead to update the digest.
+- An open track may hold `startsAt` (sent as an ISO time with its zone, still to
+  come; stored in milliseconds) and `waitsFor` (up to 200 characters). Each
+  update replaces both. The Overview groups open tracks from them and from live
+  activity (`openTasks.ts`): a running agent means "Working now", then a time
+  to come means "Scheduled", then `waitsFor` or a waiting agent means "Waiting
+  for others". With none of these it is "Working now" while the lead runs, and
+  "No next step yet" otherwise. The result of `lead.digest` lists the tracks the
+  call did not touch as `stillActive` (`listsStillActive`, set in `server.ts`).
+- When a lead's turn ends well, `track-reminder.ts` compares its open tracks
+  with `lead.team` and wakes it if one is no longer true: its agents reported
+  after its last update and none works now, its `startsAt` passed, it has
+  nobody, no time and no `waitsFor`, or the whole digest is over two hours old
+  and an agent reported since. Each state of a track is reminded once, and the
+  turn a reminder starts is not checked, so a lead cannot loop. What was
+  reminded is kept in memory: after a restart a lead can get one repeat.
 - `avatar` (`{ icon, color }`) is the face the user picked, written only by
   `lead.avatar`, which is the user's alone (it refuses a call from a session,
   `403`). It takes `sessionId`, `at` (the `lead.at` the user saw), `icon`
@@ -759,6 +767,14 @@ A lead writes only during its own turns, so "running" in a track's line was
 stale as soon as the child stopped. The track carries the child's session
 id, and the UI reads that session's own status, which is live. The line holds
 what the lead alone knows: what is reached and what comes next.
+
+### Why a lead is reminded of its tracks at the end of a turn
+
+Checking the wording of an update did not help: leads rarely send one, and
+they always name some later check, so a required `left` text refused nothing
+in 60 hours across six leads. The end of a turn is the one moment the server can
+compare the list with facts it holds itself. Refusing an update without an
+agent was rejected, because a track is opened before its first dispatch.
 
 ### Why the rule names the wake instead of stamping messages
 

@@ -281,8 +281,8 @@ describe('lead history', () => {
     const change = (track) => server.actions.execute('lead.digest', { tracks: [track] }, owner);
     try {
       await server.actions.execute('lead.brief', { brief: 'Goal' }, owner);
-      await expect(change({ id: 'bad', title: 'Wrong', line: 'No', left: 'Tests', sessionId: 'foreign' })).rejects.toMatchObject({ status: 409 });
-      await change({ id: 'api', title: 'API', line: 'Testing', left: 'Tests', sessionIds: ['child', 'nested'], goal: 'Ship' });
+      await expect(change({ id: 'bad', title: 'Wrong', line: 'No', sessionId: 'foreign' })).rejects.toMatchObject({ status: 409 });
+      await change({ id: 'api', title: 'API', line: 'Testing', sessionIds: ['child', 'nested'], goal: 'Ship' });
       server.processPayload(status('child', 'busy'), dataDir);
       await vi.advanceTimersByTimeAsync(1000);
       server.processPayload(status('nested', 'busy'), dataDir);
@@ -315,7 +315,7 @@ describe('lead history', () => {
       server.recordReport(owner, 'remote-result', { text: 'Done', metadata: {
         sessionID: 'remote', state: 'completed', origin: { id: 'node', name: 'Preview machine' },
       } });
-      await change({ id: 'remote', title: 'Remote', line: 'Done', left: 'Tests', sessionId: 'remote' });
+      await change({ id: 'remote', title: 'Remote', line: 'Done', sessionId: 'remote' });
       expect((await read()).directions.find((item) => item.id === 'remote').sessions).toContainEqual(
         expect.objectContaining({ sessionId: 'remote', machine: 'Preview machine', machineId: 'node' }),
       );

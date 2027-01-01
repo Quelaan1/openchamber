@@ -229,3 +229,25 @@ test('a track shows what its child session reports and opens that session, and o
   await click(rows[0].querySelector('button') ?? undefined);
   expect(opened).toEqual(['ses_child']);
 });
+
+test('the Overview lists open tasks as working now, scheduled and waiting for others, and says when nobody works', async () => {
+  const stats = { agents: 0, activeAgents: 0, activeMs: 0, tokens: null, cost: null,
+    coverage: { agents: 'complete', activeAgents: 'complete', activeMs: 'complete', tokens: 'unknown', cost: 'unknown' } } as const;
+  const task = (id: string, extra: { startsAt?: number; waitsFor?: string }) => ({
+    id, title: id, goal: null, line: `${id} is built`, state: 'active' as const, results: [], closedAt: null, updatedAt: 1, sessions: [], stats, ...extra,
+  });
+  const overview: OverviewState = {
+    data: { sessionId: 'ses_lead', stale: false, summary: '', summaryAt: null, nextBefore: null, decisions: [], evidence: [], pools: [],
+      directions: [task('Release', { waitsFor: "Apple's review" }), task('Android', { startsAt: Date.now() + 86_400_000 })],
+      refresh: { running: false, needed: false, nextAllowedAt: null, error: null },
+      strategy: { enabled: false, running: false, error: null, lastReviewAt: null } },
+    busy: null, failed: false, settingsOpen: false, setSettingsOpen: () => {}, reload: () => {}, run: async () => {},
+  };
+  await render(<LeadScope directory="/repo" sessionId="ses_lead" overview={overview} summaryTab={false}
+    news={[]} count={0} laterCount={0} questions={null} send={null}>{null}</LeadScope>);
+  const groups = Array.from(host.querySelectorAll('[data-lead-tasks]'));
+  expect(groups.map((item) => item.getAttribute('data-lead-tasks'))).toEqual(['working', 'scheduled', 'waiting']);
+  expect(groups[0].textContent).toContain('Nobody is working right now');
+  expect(groups[1].querySelector('[data-lead-task-note]')?.textContent).toContain(':');
+  expect(groups[2].querySelector('[data-lead-task-note]')?.textContent).toBe("Apple's review");
+});

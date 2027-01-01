@@ -49,7 +49,7 @@ const links = {
 };
 const { poolIds: squadIds, ...plainLinks } = links;
 const givenLinks = { ...plainLinks, squadIds };
-export const trackSchema = z.object({ id: z.string(), title: z.string(), line: z.string(), sessionId: z.string().optional().catch(undefined), ...links });
+export const trackSchema = z.object({ id: z.string(), title: z.string(), line: z.string(), startsAt: z.number().finite().optional().catch(undefined), waitsFor: z.string().optional().catch(undefined), sessionId: z.string().optional().catch(undefined), ...links });
 
 const newsSchema = z.object({ text: z.string(), at: z.number().finite() });
 
@@ -231,7 +231,7 @@ const questionInputSchema = z.union([closeInputSchema, z.object({
 })]);
 const withStoredLinks = <Track extends { squadIds?: string[] | undefined }>({ squadIds, ...track }: Track) => ({ ...track, poolIds: squadIds?.map(storedId) });
 const finish = closeInputSchema.extend({ ...givenLinks, line: z.string().trim().min(1).max(200).optional() }).transform(withStoredLinks);
-const trackInputSchema = z.union([finish, z.object({ id: z.string(), title: optionalText, line: optionalText, sessionId: optionalText, ...givenLinks }).transform(withStoredLinks)]);
+const trackInputSchema = z.union([finish, z.object({ id: z.string(), title: optionalText, line: optionalText, startsAt: optionalText, waitsFor: optionalText, sessionId: optionalText, ...givenLinks }).transform(withStoredLinks)]);
 
 type Close = z.infer<typeof closeInputSchema>;
 export type QuestionChange = Close | Omit<LeadQuestion, 'at'>;
@@ -278,6 +278,8 @@ const readQuestion = (input: z.infer<typeof questionInputSchema>): Parsed<Questi
   return { value };
 };
 
+const ZONED_TIME = /T.*(?:Z|[+-]\d\d:?\d\d)$/i;
+
 const readTrack = (input: z.infer<typeof trackInputSchema>): Parsed<TrackChange> => {
   if ('close' in input) return { value: input };
   const title = cleanLine(input.title);
@@ -286,8 +288,16 @@ const readTrack = (input: z.infer<typeof trackInputSchema>): Parsed<TrackChange>
   if (!line) return { error: `Track ${input.id} has no line: one plain line saying where it stands` };
   const long = overLimit(`The title of track ${input.id}`, title, DIGEST_LIMITS.trackTitle) ?? overLimit(`The line of track ${input.id}`, line, DIGEST_LIMITS.trackLine);
   if (long) return { error: long };
+  const startsAt = cleanLine(input.startsAt);
+  const at = startsAt ? Date.parse(startsAt) : undefined;
+  if (at !== undefined && !(ZONED_TIME.test(startsAt) && at > Date.now())) return { error: `startsAt of track ${input.id} must be a time still to come, in ISO format with its zone, such as 2027-01-02T13:35:00+05:30` };
+  const waitsFor = cleanLine(input.waitsFor);
+  const longWait = overLimit(`waitsFor of track ${input.id}`, waitsFor, DIGEST_LIMITS.trackLine);
+  if (longWait) return { error: longWait };
   const sessionId = cleanLine(input.sessionId);
   const value: LeadTrack = { id: input.id, title, line };
+  if (at !== undefined) value.startsAt = at;
+  if (waitsFor) value.waitsFor = waitsFor;
   if (input.goal) value.goal = input.goal;
   if (input.assignmentIds) value.assignmentIds = input.assignmentIds;
   if (input.reportIds) value.reportIds = input.reportIds;
@@ -324,14 +334,6 @@ export interface DigestChanges {
   news: string[];
   suggestions: string[] | null;
 }
-
-const NOTHING_LEFT = /^(?:(?:none|nothing|no|n\/?a|nil|done|completed?|finished)\b(?: (?:is )?(?:left|more|open|remains?|remaining|further))?|)\W*$/i;
-const leftSchema = z.object({ id: z.string(), close: z.unknown().optional(), left: optionalText });
-
-export const tracksWithNothingLeft = (tracks: SectionInput): string[] => (listOf(tracks) ?? []).flatMap((item) => {
-  const track = leftSchema.safeParse(item).data;
-  return track && track.close === undefined && NOTHING_LEFT.test(cleanLine(track.left)) ? [track.id] : [];
-});
 
 export const parseDigestInput = (input: DigestInput): { changes: DigestChanges } | { error: string } => {
   const questions = readChanges(input.questions, questionInputSchema, readQuestion, 'questions is a list of { id, title, about, question, options: [{ label, effect }], recommended, sessionId } or { id, close: true }');

@@ -43,6 +43,7 @@ const records = z.object({
 const agentLink = z.object({ sessionId: z.string(), title: z.string().nullable(), machineId: z.string().nullish() });
 const directionSchema = records.extend({
   id: z.string(), title: z.string(), goal: z.string().nullable(), line: z.string(),
+  startsAt: z.number().nullish(), waitsFor: z.string().nullish(),
   state: z.enum(['active', 'closed']), closedAt: z.number().nullable(), updatedAt: z.number(),
   results: z.array(z.string()), stats: statsSchema,
   sessions: z.array(agentLink.extend({

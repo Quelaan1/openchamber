@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { parseGuestIconRef } from '@openchamber/sdk';
 import { BRIEF_MAX_LENGTH, briefFill, briefForDisplay, changeStrands, holdsStrandsSection, readBriefDocument, writeBriefDocument } from './brief-document.js';
-import { answeredAfter, applyDigestChanges, DIGEST_SECTIONS, digestForLead, digestPatch, LEAD_BOT_KEYS, LEAD_COLOR_KEYS, LEAD_HEX_COLOR, LEAD_NO_COLOR, openDigest, parseDigestInput, readLead, sectionInputSchema, tracksWithNothingLeft } from './metadata.js';
+import { answeredAfter, applyDigestChanges, DIGEST_SECTIONS, digestForLead, digestPatch, LEAD_BOT_KEYS, LEAD_COLOR_KEYS, LEAD_HEX_COLOR, LEAD_NO_COLOR, openDigest, parseDigestInput, readLead, sectionInputSchema } from './metadata.js';
 import type { AppliedDigest, LeadDigest } from './metadata.js';
 import type { createDirections } from './directions.js';
 import type { MetadataDecider, SessionMetadata } from '../openchamber-sessions/session-metadata-store.js';
@@ -45,7 +45,7 @@ export interface LeadActionDependencies {
   handOver: (sessionId: string, leadId: string) => Promise<{ sessionId: string; leadId: string }>;
   createError: (message: string, status: number) => Error;
   asksOnPages?: boolean;
-  tracksSayWhatIsLeft?: boolean;
+  listsStillActive?: boolean;
   now?: () => number;
 }
 
@@ -139,7 +139,7 @@ const applyEdits = (body: string, edits: readonly z.infer<typeof editSchema>[]):
   return { body: result };
 };
 
-export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon, briefs, handOver, createError, journal, answerAdmitted, overview, readPool, readTeam, refreshOverview, strategy, directions, changedOverview, changedBrief, asksOnPages = false, tracksSayWhatIsLeft = false, now = Date.now }: LeadActionDependencies) => {
+export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon, briefs, handOver, createError, journal, answerAdmitted, overview, readPool, readTeam, refreshOverview, strategy, directions, changedOverview, changedBrief, asksOnPages = false, listsStillActive = false, now = Date.now }: LeadActionDependencies) => {
   const oneBriefWriteAtATime = createKeyedSerializer();
   const requireLead = async (sessionId: string | null) => {
     if (!sessionId) throw createError('Call this from the lead session itself', 400);
@@ -225,10 +225,6 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
     if (asksOnPages && parsed.changes.questions.some((change) => 'question' in change)) {
       throw createError('Ask with openchamber_render and answerLater: true, and the page opens in the Overview by itself: ui with Choice or Button for the options, html when pictures or designs help them decide, with links and your recommendation on the page. lead.digest takes questions only to close them with { id, close: true }. Nothing was saved.', 409);
     }
-    const nothingLeft = tracksSayWhatIsLeft ? tracksWithNothingLeft(fields.data.tracks) : [];
-    if (nothingLeft.length > 0) {
-      throw createError(`These tasks say nothing about what is left: ${nothingLeft.join(', ')}. If the work is finished, close it: { id, close: true, line, results }. Merged and live is finished; a shared build, release or server update still to come goes in one task of its own. Otherwise send the task again with left: what still has to happen and who or what it waits for. Nothing was saved.`, 409);
-    }
     parsed.changes.questions = parsed.changes.questions.filter(({ id }) => !withdrawn.includes(id));
     const outcome: DigestWriteOutcome = { applied: null };
     let previous = lead?.digest;
@@ -254,7 +250,7 @@ export const createLeadActions = ({ getSession, updateMetadata, hasAvailableIcon
       }
     }
     const touched = new Set(parsed.changes.tracks.map(({ id }) => id));
-    const stillActive = tracksSayWhatIsLeft ? written.digest.tracks.filter(({ id }) => !touched.has(id)).map(({ id, title, line }) => ({ id, title, line })) : [];
+    const stillActive = listsStillActive ? written.digest.tracks.filter(({ id }) => !touched.has(id)).map(({ id, title, line }) => ({ id, title, line })) : [];
     const notes = [
       written.answeredRemoved.length > 0 ? 'The user answered the questions in answeredRemoved, so they left the queue; their answers reached you in a message.' : null,
       written.droppedSuggestions.length > 0 ? 'The user dismissed the suggestions in droppedFromSuggestions before, so they were left out. Do not offer them again.' : null,

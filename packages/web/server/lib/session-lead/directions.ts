@@ -27,7 +27,7 @@ interface Stats {
 }
 interface CompactRow {
   poolIds: string[];
-  id: string; title: string; goal: string | null; line: string; state: string; closedAt: number | null;
+  id: string; title: string; goal: string | null; line: string; startsAt: number | null; waitsFor: string | null; state: string; closedAt: number | null;
   updatedAt: number; results: string[]; stats: Stats;
   sessions: { sessionId: string; title: string | null; machineId: string | null }[];
 }
@@ -53,6 +53,7 @@ const links = (track: TrackChange) => [
 const merge = (old: Direction | undefined, track: TrackChange, at: number): Direction => ({
   id: track.id, title: 'title' in track ? track.title : old?.title ?? '',
   goal: track.goal ?? old?.goal, line: track.line ?? old?.line ?? '',
+  startsAt: 'startsAt' in track ? track.startsAt : undefined, waitsFor: 'waitsFor' in track ? track.waitsFor : undefined,
   closedAt: 'close' in track ? at : null, updatedAt: at,
   results: unique([...(old?.results ?? []), ...track.results ?? []]),
   assignmentIds: unique([...(old?.assignmentIds ?? []), ...track.assignmentIds ?? []]),
@@ -104,6 +105,8 @@ export function createDirections({ journal, entries, complete, listPools, create
     }
     return records;
   };
+  const savedAt = (owner: string) => new Map(db().all("SELECT id,json_extract(body,'$.updatedAt') AS at FROM lead_directions WHERE owner=?", [owner])
+    .map(({ id, at }) => [String(id), Number(at)]));
   const save = (owner: string, previous: LeadDigest | undefined, changes: TrackChange[], at: number) => {
     if (!changes.length) return;
     db().transaction(() => {
@@ -362,6 +365,7 @@ export function createDirections({ journal, entries, complete, listPools, create
       const details = scope(new Set([...poolKeys, ...work.scoped.keys()]), item, work);
       const row = {
         id: item.id, title: item.title, goal: item.goal ?? null, line: item.line,
+        startsAt: item.startsAt ?? null, waitsFor: item.waitsFor ?? null,
         state: item.closedAt === null ? 'active' : 'closed', closedAt: item.closedAt, updatedAt: item.updatedAt,
         results: item.results, ...details,
       };
@@ -532,5 +536,5 @@ export function createDirections({ journal, entries, complete, listPools, create
     }
     return { directions, stats };
   };
-  return { read, save, validate, inventory, loadRemote, project, observeDelegations, remoteTeam, reset, activity, member, assigned, reported, inventoryChanged, usageChanged };
+  return { read, savedAt, save, validate, inventory, loadRemote, project, observeDelegations, remoteTeam, reset, activity, member, assigned, reported, inventoryChanged, usageChanged };
 }

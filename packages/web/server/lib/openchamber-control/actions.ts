@@ -236,13 +236,14 @@ export const CONTROL_ONLY_PARAMETER_PROPERTIES = Object.freeze({
     type: 'array',
     items: { type: 'object', properties: {
       id: { type: 'string' }, title: { type: 'string' }, line: { type: 'string' }, sessionId: { type: 'string' }, close: { type: 'boolean' },
-      left: { type: 'string', description: 'Needed on every open track: what still has to happen and who or what it waits for. When nothing is left, close the track instead' },
+      startsAt: { type: 'string', description: 'When it goes on by itself at a set time: that time in ISO format with its zone, such as 2027-01-02T13:35:00+05:30' },
+      waitsFor: { type: 'string', description: 'When it goes on once something outside happens: what, in plain words, at most 200 characters' },
       assignmentIds: { type: 'array', items: { type: 'string' }, description: 'Earlier assignmentId values returned by dispatch, including their measured work' },
       reportIds: { type: 'array', items: { type: 'string' }, description: 'Earlier Overview evidence ids, citations only' },
       goal: { type: 'string' }, sessionIds: { type: 'array', items: { type: 'string' } }, squadIds: { type: 'array', items: { type: 'string' } },
       results: { type: 'array', items: { type: 'string' } },
     }, required: ['id'] },
-    description: 'lead.digest: up to 12 open directions. Set id, title (60 characters), line (current effect and remaining limitation, 200), goal (expected outcome), left (what still has to happen), sessionId or sessionIds and squadIds. Keep IDs and worker statuses out of prose. Append each verified result once. Close with {id, close:true, line, results}, replacing any earlier wait. Keep each id for the same work.',
+    description: 'lead.digest: up to 12 open directions. Set id, title (60 characters), line (current effect and remaining limitation, 200), goal (expected outcome), startsAt or waitsFor when nobody works on it now, sessionId or sessionIds and squadIds. Keep IDs and worker statuses out of prose. Append each verified result once. Close with {id, close:true, line, results}, replacing any earlier wait. Keep each id for the same work.',
   },
   questions: {
     type: 'array',
