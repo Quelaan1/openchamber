@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { ImageGrantRequestError, type PreparedMarkdownImage } from '../../markdown/markdownImageAssets';
-import { inlineRenderPageImages, prepareRenderPageImages, renderPageImageSources, retryImageGrant, runBeforeDeadline } from './renderPageImages';
+import { drawnPageImageSources, inlineRenderPageImages, prepareRenderPageImages, renderPageImageSources, retryImageGrant, runBeforeDeadline } from './renderPageImages';
 
 const PAGE = [
     '<img src="/Users/me/Screen Shot 1.png">',
@@ -55,6 +55,17 @@ describe('renderPageImageSources', () => {
     test('needs the closing quote of the string it opened, so prose before a path is not one', () => {
         expect(renderPageImageSources('<p>Don\'t look at /tmp/a.png here</p>')).toEqual([]);
         expect(renderPageImageSources('<img src="/tmp/unclosed.png')).toEqual([]);
+    });
+});
+
+describe('drawnPageImageSources', () => {
+    test('leaves out paths that are only text, in a comment or completed by a script', () => {
+        const page = [
+            '<img alt="a > b" src="/tmp/shown.png"><div style="background:url(/tmp/bg.webp)"></div>',
+            '<style>p { background: url("/tmp/style.png") }</style><script>const a = { one: "/tmp/one.png" }; const b = `/tmp/${n}.png`;</script>',
+            '<pre>&lt;img src="/assets/logo.png"&gt;</pre><td>"/static/hero.webp" is unused</td><!-- <img src="/tmp/old.png"> -->',
+        ].join('');
+        expect([...drawnPageImageSources(page)]).toEqual(['/tmp/shown.png', '/tmp/bg.webp', '/tmp/style.png', '/tmp/one.png']);
     });
 });
 

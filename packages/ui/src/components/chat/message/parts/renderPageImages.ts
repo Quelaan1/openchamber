@@ -30,6 +30,13 @@ export function renderPageImageSources(html: string): string[] {
     return [...sources];
 }
 
+const DRAWING_MARKUP_RE = /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<[a-z](?:"[^"]*"|'[^']*'|[^"'>])*>/gi;
+
+export function drawnPageImageSources(html: string): ReadonlySet<string> {
+    const markup = [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(DRAWING_MARKUP_RE)].map(([match]) => match).join('\n');
+    return new Set(renderPageImageSources(markup).filter((source) => !source.includes('${')));
+}
+
 const dataUrlBytes = (url: string): number => Math.floor((url.length - url.indexOf(',') - 1) * 3 / 4);
 
 export function inlineRenderPageImages(html: string, images: ReadonlyMap<string, string>): string {
@@ -181,9 +188,10 @@ function useRenderPageInDirectory(part: ToolPart, html: string, directory: strin
     const sources = React.useMemo(() => renderPageImageSources(html), [html]);
     const [loaded, setLoaded] = React.useState<{ html: string; inlined: string; problems?: PageImageProblems } | null>(() => rememberedPages.get(part.id) ?? null);
     const { id: partId, sessionID: sessionId, messageID: messageId, callID: callId } = part;
+    const drawn = React.useRef<{ partId: string; html: string } | null>(null);
 
     React.useEffect(() => {
-        if (sources.length === 0) return;
+        if (sources.length === 0 || (drawn.current?.partId === partId && drawn.current.html === html)) return;
         const remembered = rememberedPages.get(partId);
         if (remembered?.html === html) {
             setLoaded(remembered);
@@ -196,8 +204,11 @@ function useRenderPageInDirectory(part: ToolPart, html: string, directory: strin
                     if (!controller.signal.aborted) console.warn(`[render.page] the images of page ${callId} could not be requested:`, error);
                     return { images: new Map<string, string>(), problems: new Map(sources.map((source) => [source, 'not-loaded' as const])) };
                 })
-        )).then(({ value: { images, problems } }) => {
+        )).then(({ value: { images, problems: unloaded } }) => {
             if (controller.signal.aborted) return;
+            const shown = drawnPageImageSources(html);
+            const problems = new Map([...unloaded].filter(([source]) => shown.has(source)));
+            drawn.current = { partId, html };
             const page = { html, inlined: inlineRenderPageImages(html, images), problems };
             if (problems.size === 0) rememberPage(partId, page.html, page.inlined);
             for (const [source, problem] of problems) console.warn(`[render.page] page ${callId} does not show ${source}: ${problem}`);
