@@ -13,3 +13,6 @@
 - **Chat:** Save messages in Settings → Quick messages and send one with a single click from the line below the message box. In an open chat, a draft you are writing stays where it is.
 - **Chat:** Pictures on a page an agent shows now appear right away, also while the agent is still working. If one can't be shown, the page names it and says why.
 - **Tabs:** When there are more tabs than fit, scroll them from anywhere in the bar, also above, below and between the tabs.
+- **Tabs:** Switching to a tab whose chat is not loaded yet shows a loading placeholder beside its own side panel, where the old chat used to wait.
+- **Chat:** In narrow windows, chat text no longer shows through the quick messages line.
+- **Chat:** A quick message no longer takes along what you have in the message box while the agent is working.
